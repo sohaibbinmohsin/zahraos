@@ -401,4 +401,13 @@ describe("youthRepublicFunctions", () => {
     vi.mocked(fetch).mockResolvedValue({ ok: false, json: async () => ({ error: "forbidden" }) } as Response);
     await expect(listVolunteers({ organizationId: "org-1" }, STAFF_TOKEN)).rejects.toThrow("forbidden");
   });
+
+  it("refuses a Youth Republic write when the staff token is a view-as token", async () => {
+    const header = btoa(JSON.stringify({ alg: "HS256" }));
+    const payload = btoa(JSON.stringify({ actor_type: "impersonation", writes_blocked: true, exp: 4_000_000_000 }));
+    await expect(
+      verifyHours({ activityHoursId: "ah-1", decision: "verified", hoursVerified: 5 }, `${header}.${payload}.sig`),
+    ).rejects.toThrow("writes_blocked");
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

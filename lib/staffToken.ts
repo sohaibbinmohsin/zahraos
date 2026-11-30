@@ -1,3 +1,5 @@
+import { decodeJwtPayload, tokenClaimsBlockWrites } from "./impersonationPolicy";
+
 export interface StaffTokenClaims {
   actorType: string;
   staffId: string;
@@ -9,6 +11,13 @@ export interface StaffTokenClaims {
     permissions: string[];
     chapterScopes?: Record<string, string[]>;
   }[];
+  /** Present on a view-as token. Ordinary staff tokens leave these unset. */
+  impersonating?: boolean;
+  writesBlocked?: boolean;
+  impersonatorStaffId?: string | null;
+  impersonationId?: string | null;
+  impersonationExpiresAt?: string | null;
+  expiresAtUnix?: number | null;
 }
 
 export async function fetchStaffToken(platformAccessToken: string): Promise<string> {
@@ -34,13 +43,20 @@ export async function fetchStaffToken(platformAccessToken: string): Promise<stri
 }
 
 export function decodeStaffTokenClaims(token: string): StaffTokenClaims {
-  const [, payloadSegment] = token.split(".");
-  const payload = JSON.parse(atob(payloadSegment)) as Record<string, unknown>;
+  const payload = decodeJwtPayload(token);
+  if (!payload) throw new Error("invalid_staff_token");
+  const impersonating = tokenClaimsBlockWrites(payload);
 
   return {
     actorType: String(payload.actor_type ?? "staff"),
     staffId: String(payload.staff_id ?? ""),
     platformOwner: Boolean(payload.platform_owner),
+    impersonating,
+    writesBlocked: impersonating,
+    impersonatorStaffId: typeof payload.impersonator_staff_id === "string" ? payload.impersonator_staff_id : null,
+    impersonationId: typeof payload.impersonation_id === "string" ? payload.impersonation_id : null,
+    impersonationExpiresAt: typeof payload.impersonation_expires_at === "string" ? payload.impersonation_expires_at : null,
+    expiresAtUnix: typeof payload.exp === "number" ? payload.exp : null,
     orgRoles: Array.isArray(payload.org_roles)
       ? (payload.org_roles as Array<Record<string, unknown>>).map((r) => ({
         organizationId: String(r.organization_id),

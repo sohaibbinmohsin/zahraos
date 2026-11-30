@@ -3,6 +3,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { getServerSupabaseClient } from "./supabase/serverClient";
 import { loadShellData, type ShellData } from "./shellData";
+import { IMPERSONATION_COOKIE } from "./impersonationPolicy";
 import { SELECTED_ORG_COOKIE } from "./selectedOrg";
 
 /**
@@ -18,12 +19,13 @@ export const resolveInitialShell = cache(async (): Promise<{
 }> => {
   try {
     const supabase = await getServerSupabaseClient();
-    const { data } = await supabase.auth.getSession();
-    if (!data.session) return { shell: null, selectedOrgId: null };
-    const [shell, cookieStore] = await Promise.all([
-      loadShellData(supabase, data.session),
+    const [{ data }, cookieStore] = await Promise.all([
+      supabase.auth.getSession(),
       cookies(),
     ]);
+    if (!data.session) return { shell: null, selectedOrgId: null };
+    const impersonationToken = cookieStore.get(IMPERSONATION_COOKIE)?.value ?? null;
+    const shell = await loadShellData(supabase, data.session, impersonationToken);
     return { shell, selectedOrgId: cookieStore.get(SELECTED_ORG_COOKIE)?.value ?? null };
   } catch {
     return { shell: null, selectedOrgId: null };

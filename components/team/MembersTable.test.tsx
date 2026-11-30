@@ -45,6 +45,31 @@ describe("MembersTable", () => {
     expect(screen.getByText("Usman Ghani")).toBeInTheDocument();
   });
 
+  it("offers View as only for another active member", async () => {
+    const user = userEvent.setup();
+    const onViewAs = vi.fn();
+    const withOwner = [
+      ...members,
+      { ...members[0], id: "m-self", fullName: "Platform Owner", email: "owner@x.org" },
+      { ...members[0], id: "m-owner", fullName: "Other Owner", email: "other@x.org", platformOwner: true },
+    ];
+    render(
+      <MembersTable
+        members={withOwner}
+        roles={roles}
+        chapters={chapters}
+        onEdit={vi.fn()}
+        onViewAs={onViewAs}
+        currentStaffId="m-self"
+      />,
+    );
+    expect(screen.getByRole("button", { name: "View as" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "View as Other Owner" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "View as" }));
+    expect(onViewAs).toHaveBeenCalledWith(expect.objectContaining({ id: "m1", fullName: "Amina Malik" }));
+    expect(screen.queryAllByRole("button", { name: "View as" })).toHaveLength(1);
+  });
+
   it("calls onEdit with the member id", async () => {
     const user = userEvent.setup();
     const onEdit = vi.fn();

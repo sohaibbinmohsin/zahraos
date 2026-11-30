@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchStaffToken, decodeStaffTokenClaims, type StaffTokenClaims } from "./staffToken";
+import { decodeJwtPayload, isImpersonationTokenExpired, tokenClaimsBlockWrites } from "./impersonationPolicy";
 import { resolveOrgSwitcherOptions, pickInitialOrgId } from "./selectedOrg";
 import { deriveRoleTitleFromPermissions } from "./capabilityMap";
 import { firstAllowedDestination, isNamedOrgAdmin, youthRepublicRedirectTarget, type LandingAccess } from "./landingPath";
@@ -15,6 +16,13 @@ export interface OrgBrand {
  * SSR so the first byte of HTML already has the real sidebar and header —
  * and re-resolved in the browser when the session changes.
  */
+export interface ImpersonationView {
+  targetName: string;
+  targetStaffId: string;
+  impersonationId: string;
+  expiresAt: string;
+}
+
 export interface ShellData {
   claims: StaffTokenClaims;
   staffToken: string;
@@ -26,6 +34,8 @@ export interface ShellData {
   availableOrgIds: string[];
   orgNames: Record<string, string>;
   orgBrands: Record<string, OrgBrand>;
+  /** Set while the signed-in platform owner is viewing as another staff account. */
+  impersonation?: ImpersonationView | null;
 }
 
 export interface ShellSession {
@@ -55,11 +65,24 @@ function indexOrgs(rows: Array<Record<string, unknown>> | null) {
 export async function loadShellData(
   supabase: SupabaseClient,
   session: ShellSession,
+  impersonationToken?: string | null,
 ): Promise<ShellData> {
   const authUserId = session.user?.id;
   const userEmail = session.user?.email ?? null;
 
-  const staffToken = await fetchStaffToken(session.access_token);
+  const provided = impersonationToken?.trim() || null;
+  const impersonationPayload = provided ? decodeJwtPayload(provided) : null;
+  const useImpersonation = Boolean(
+    provided &&
+    impersonationPayload &&
+    tokenClaimsBlockWrites(impersonationPayload) &&
+    !isImpersonationTokenExpired(impersonationPayload),
+  );
+
+  // A view-as token is the staff JWT. Minting here would ask mint-staff-token
+  // for the owner's writable token, which that function refuses while the log
+  // row is open.
+  const staffToken = useImpersonation ? provided! : await fetchStaffToken(session.access_token);
   const claims = decodeStaffTokenClaims(staffToken);
 
   // Platform owners see every org; everyone else sees the orgs on their
@@ -68,8 +91,12 @@ export async function loadShellData(
     ? null
     : resolveOrgSwitcherOptions(claims.orgRoles, claims.moduleAccess);
 
+  const staffLookup = useImpersonation
+    ? supabase.from("staff").select("full_name, platform_owner, email, status").eq("id", claims.staffId).single()
+    : supabase.from("staff").select("full_name, platform_owner, email, status").eq("auth_user_id", authUserId).single();
+
   const [staffResult, tierResult, assignmentResult, orgResult] = await Promise.all([
-    supabase.from("staff").select("full_name, platform_owner, email, status").eq("auth_user_id", authUserId).single(),
+    staffLookup,
     supabase.from("staff_org_roles").select("organization_id, org_tier").eq("staff_id", claims.staffId),
     supabase.from("staff_role_assignments").select("organization_id, scope_kind, scope_label, roles(name)").eq("staff_id", claims.staffId),
     scopedOrgIds === null
@@ -81,7 +108,7 @@ export async function loadShellData(
 
   if (staffResult.error) throw staffResult.error;
   if (!staffResult.data || (staffResult.data as Record<string, unknown>).status === "deactivated") {
-    throw new Error("account_deactivated");
+    throw new Error(useImpersonation ? "impersonation_ended" : "account_deactivated");
   }
   if (tierResult.error) throw tierResult.error;
   if (orgResult.error) throw orgResult.error;
@@ -121,12 +148,24 @@ export async function loadShellData(
   const { names, brands } = indexOrgs(orgResult.data as Array<Record<string, unknown>> | null);
   const availableOrgIds = scopedOrgIds ?? Object.keys(names);
 
+  const fullName = (staffResult.data?.full_name as string) ?? null;
+  const impersonation: ImpersonationView | null = useImpersonation
+    ? {
+      targetName: fullName || "this user",
+      targetStaffId: claims.staffId,
+      impersonationId: claims.impersonationId ?? "",
+      expiresAt: claims.impersonationExpiresAt
+        ?? (claims.expiresAtUnix ? new Date(claims.expiresAtUnix * 1000).toISOString() : new Date().toISOString()),
+    }
+    : null;
+
   return {
     claims,
     staffToken,
-    fullName: (staffResult.data?.full_name as string) ?? null,
+    fullName,
     email: (staffResult.data?.email as string) ?? userEmail,
     platformOwner: claims.platformOwner,
+    impersonation,
     orgTiers,
     assignedRolesByOrg,
     availableOrgIds,

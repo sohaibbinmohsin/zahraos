@@ -1,10 +1,14 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { getBrowserSupabaseClient } from "@/lib/supabase/browserClient";
 import { fetchStaffToken, decodeStaffTokenClaims, type StaffTokenClaims } from "@/lib/staffToken";
+import { endImpersonation } from "@/lib/impersonationClient";
+import { decodeJwtPayload, isImpersonationTokenExpired } from "@/lib/impersonationPolicy";
+import { clearImpersonationSession, peekImpersonationToken, readActiveImpersonationToken } from "@/lib/impersonationSession";
+import type { ImpersonationView } from "@/lib/shellData";
 import {
   pickInitialOrgId,
   readStoredOrgId,
@@ -23,6 +27,7 @@ import { ToastProvider } from "./ToastContext";
 import { ChangePasswordModal } from "./ChangePasswordModal";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { ShellContentSkeleton } from "@/components/ui/skeletons";
+import { ImpersonationBanner } from "./ImpersonationBanner";
 
 type ShellLoadStatus = "loading" | "ready" | "error";
 
@@ -172,11 +177,15 @@ export function AppShell({
   const [reloadToken, setReloadToken] = useState(0);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [staffToken, setStaffToken] = useState<string | null>(initialShell?.staffToken ?? null);
+  const [impersonation, setImpersonation] = useState<ImpersonationView | null>(initialShell?.impersonation ?? null);
+  const [exitPending, setExitPending] = useState(false);
+  const [exitError, setExitError] = useState<string | null>(null);
 
   function applyShellData(shell: ShellData) {
     setStaffToken(shell.staffToken);
     setClaims(shell.claims);
     setPlatformOwner(shell.platformOwner);
+    setImpersonation(shell.impersonation ?? null);
     setFullName(shell.fullName);
     setEmail(shell.email);
     setOrgTiers(shell.orgTiers);
@@ -199,6 +208,7 @@ export function AppShell({
     setSelectedOrgId(null);
     setAccessToken(null);
     setStaffToken(null);
+    setImpersonation(null);
     clearStoredOrgId();
   }
 
@@ -237,13 +247,19 @@ export function AppShell({
       loadedForToken = session.access_token;
 
       try {
-        const shell = await loadShellData(supabase, session);
+        const shell = await loadShellData(supabase, session, readActiveImpersonationToken());
         if (cancelled) return;
         applyShellData(shell);
         setStatus("ready");
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : "Unknown error";
+        if (msg.includes("impersonation_ended")) {
+          clearImpersonationSession();
+          setImpersonation(null);
+          setReloadToken((n) => n + 1);
+          return;
+        }
         if (
           msg.includes("deactivated") ||
           msg.includes("unauthorized") ||
@@ -270,6 +286,12 @@ export function AppShell({
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : "Unknown error";
+        if (msg.includes("impersonation_ended")) {
+          clearImpersonationSession();
+          setImpersonation(null);
+          setReloadToken((n) => n + 1);
+          return;
+        }
         if (
           msg.includes("deactivated") ||
           msg.includes("unauthorized") ||
@@ -322,6 +344,16 @@ export function AppShell({
     let cancelled = false;
 
     const intervalId = setInterval(async () => {
+      const viewedAs = peekImpersonationToken();
+      if (viewedAs) {
+        const payload = decodeJwtPayload(viewedAs);
+        if (payload && isImpersonationTokenExpired(payload)) {
+          clearImpersonationSession();
+          setImpersonation(null);
+          setReloadToken((n) => n + 1);
+        }
+        return;
+      }
       try {
         const refreshed = await fetchStaffToken(accessToken);
         const decoded = decodeStaffTokenClaims(refreshed);
@@ -345,7 +377,7 @@ export function AppShell({
     }, CLAIMS_REFRESH_INTERVAL_MS);
 
     function checkLivenessOnFocus() {
-      if (!accessToken) return;
+      if (!accessToken || peekImpersonationToken()) return;
       fetchStaffToken(accessToken).catch(async (err) => {
         const msg = err instanceof Error ? err.message : "";
         if (msg.includes("unauthorized") || msg.includes("deactivated")) {
@@ -368,6 +400,39 @@ export function AppShell({
       window.removeEventListener("focus", checkLivenessOnFocus);
     };
   }, [accessToken]);
+
+  const exitImpersonation = useCallback(async () => {
+    if (exitPending) return;
+    setExitPending(true);
+    setExitError(null);
+    const current = impersonation;
+    const token = accessToken;
+    try {
+      if (token && current?.impersonationId) {
+        await endImpersonation(token, current.impersonationId);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg !== "not_found") {
+        setExitError("Couldn't exit this view. Try again.");
+        setExitPending(false);
+        return;
+      }
+    }
+    clearImpersonationSession();
+    setImpersonation(null);
+    setExitPending(false);
+    setReloadToken((n) => n + 1);
+  }, [exitPending, impersonation, accessToken]);
+
+  useEffect(() => {
+    if (!impersonation?.expiresAt) return;
+    const ms = Date.parse(impersonation.expiresAt) - Date.now();
+    const id = window.setTimeout(() => {
+      void exitImpersonation();
+    }, Math.max(ms, 0));
+    return () => window.clearTimeout(id);
+  }, [impersonation?.expiresAt, exitImpersonation]);
 
   function handleSelectOrg(orgId: string) {
     setSelectedOrgId(orgId);
@@ -563,6 +628,10 @@ export function AppShell({
           isGovernanceArea={isGovernanceArea}
           isMaseehaModule={isMaseehaModule}
           setAssignedRolesByOrg={setAssignedRolesByOrg}
+          impersonation={impersonation}
+          exitPending={exitPending}
+          exitError={exitError}
+          onExitImpersonation={() => { void exitImpersonation(); }}
         >
           {children}
         </AppShellContent>
@@ -592,6 +661,10 @@ interface AppShellContentProps {
   isGovernanceArea: boolean;
   isMaseehaModule: boolean;
   setAssignedRolesByOrg: React.Dispatch<React.SetStateAction<Record<string, string[]>>>;
+  impersonation: ImpersonationView | null;
+  exitPending: boolean;
+  exitError: string | null;
+  onExitImpersonation: () => void;
 }
 
 function AppShellContent({
@@ -616,6 +689,10 @@ function AppShellContent({
   isGovernanceArea,
   isMaseehaModule,
   setAssignedRolesByOrg,
+  impersonation,
+  exitPending,
+  exitError,
+  onExitImpersonation,
 }: AppShellContentProps) {
   const router = useRouter();
   const perms = useStaffPermissions();
@@ -844,7 +921,15 @@ function AppShellContent({
           <div className="nav-progress-indicator" />
         </div>
       )}
-      <div className={`app-shell ${isMaseehaModule ? "theme-saving9" : ""}`}>
+      {impersonation && (
+        <ImpersonationBanner
+          targetName={impersonation.targetName}
+          pending={exitPending}
+          error={exitError}
+          onExit={onExitImpersonation}
+        />
+      )}
+      <div className={`app-shell ${impersonation ? "is-impersonating" : ""} ${isMaseehaModule ? "theme-saving9" : ""}`}>
         <div
           className={`sidebar-backdrop ${mobileSidebarOpen ? "open" : ""}`}
           onClick={() => setMobileSidebarOpen(false)}

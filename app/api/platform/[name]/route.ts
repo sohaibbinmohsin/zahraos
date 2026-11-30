@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { decodeStaffTokenClaims } from "@/lib/staffToken";
+import { bearerBlocksWrites, platformApiActionBlocksWrites } from "@/lib/impersonationPolicy";
 import { gridToPermissionKeys } from "@/lib/capabilityMap";
 import { resolveInquiryAccess } from "@/lib/partnerInquiryAccess";
 
@@ -107,6 +108,25 @@ export async function POST(
 
   if (!callerStaffId) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  // View-as sessions are read-only. The staff-token claim is checked here,
+  // and an open platform_impersonation_log row blocks the write even when the
+  // caller sends only their own Supabase session (the header can be omitted).
+  if (platformApiActionBlocksWrites(name)) {
+    if (bearerBlocksWrites(token)) {
+      return NextResponse.json({ error: "writes_blocked" }, { status: 403 });
+    }
+    const { data: openRows, error: openError } = await supabaseAdmin
+      .from("platform_impersonation_log")
+      .select("id")
+      .eq("actor_staff_id", callerStaffId)
+      .is("ended_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .limit(1);
+    if (openError || (openRows && openRows.length > 0)) {
+      return NextResponse.json({ error: "writes_blocked" }, { status: 403 });
+    }
   }
 
   // Handle set-password

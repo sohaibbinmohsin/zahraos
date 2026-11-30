@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { bearerBlocksWrites } from "@/lib/impersonationPolicy";
 
 const MAX_BYTES = 512 * 1024;
 
@@ -23,6 +24,9 @@ export async function POST(request: NextRequest) {
   const authHeader = request.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) {
     return NextResponse.json({ error: "missing_authorization" }, { status: 401 });
+  }
+  if (bearerBlocksWrites(authHeader.slice("Bearer ".length).trim())) {
+    return NextResponse.json({ error: "writes_blocked" }, { status: 403 });
   }
   if (request.headers.get("Content-Type") !== "image/webp") {
     return NextResponse.json({ error: "invalid_content_type" }, { status: 400 });

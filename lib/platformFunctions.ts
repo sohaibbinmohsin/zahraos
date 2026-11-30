@@ -1,4 +1,6 @@
 import type { CapabilityGrid } from "./capabilityMap";
+import { IMPERSONATION_HEADER } from "./impersonationPolicy";
+import { readActiveImpersonationToken } from "./impersonationSession";
 
 // Auth admin calls (create, delete, or replace a sign-in) keep running on the
 // server after a short client abort. Eight seconds is enough for a read and
@@ -30,6 +32,16 @@ function rethrowRequestFailure(err: unknown): never {
     throw new RequestTimeoutError();
   }
   throw err;
+}
+
+function functionHeaders(accessToken: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${accessToken}`,
+  };
+  const impersonation = readActiveImpersonationToken();
+  if (impersonation) headers[IMPERSONATION_HEADER] = impersonation;
+  return headers;
 }
 
 async function callFunction<TResponse>(
@@ -64,10 +76,7 @@ async function callFunction<TResponse>(
     try {
       const localRes = await fetch(`/api/platform/${name}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: functionHeaders(accessToken),
         body: JSON.stringify(body),
         signal: timeoutSignal(name),
       });
@@ -85,10 +94,7 @@ async function callFunction<TResponse>(
   try {
     response = await fetch(`${baseUrl}/${name}`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers: functionHeaders(accessToken),
       body: JSON.stringify(body),
       signal: timeoutSignal(name),
     });
@@ -96,10 +102,7 @@ async function callFunction<TResponse>(
     if (typeof window !== "undefined" && isPlatformLocalAction) {
       const localRes = await fetch(`/api/platform/${name}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: functionHeaders(accessToken),
         body: JSON.stringify(body),
         signal: timeoutSignal(name),
       });
@@ -115,10 +118,7 @@ async function callFunction<TResponse>(
     try {
       const localRes = await fetch(`/api/platform/${name}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: functionHeaders(accessToken),
         body: JSON.stringify(body),
         signal: timeoutSignal(name),
       });

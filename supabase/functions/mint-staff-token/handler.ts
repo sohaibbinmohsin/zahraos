@@ -1,5 +1,7 @@
 import { SupabaseClient } from "@supabase/supabase-js";
-import { create, getNumericDate } from "https://deno.land/x/djwt@v3.0.2/mod.ts";
+import { getNumericDate } from "https://deno.land/x/djwt@v3.0.2/mod.ts";
+import { toReadOnlyModuleAccess } from "../../../lib/impersonationPolicy.ts";
+import { signStaffJwt } from "../_shared/staffJwt.ts";
 
 interface ModuleAccessEntry {
   organization_id: string;
@@ -8,22 +10,20 @@ interface ModuleAccessEntry {
   chapter_scopes?: Record<string, string[]>;
 }
 
-async function signingKey(): Promise<CryptoKey> {
-  const secret = Deno.env.get("STAFF_JWT_SECRET");
-  if (!secret) throw new Error("STAFF_JWT_SECRET must be set");
-  return await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
+export interface MintStaffTokenOptions {
+  /** Defaults to 60 minutes. View-as passes a shorter hard cap. */
+  ttlSeconds?: number;
+  actorType?: string;
+  /** Drop write permissions and owner/verifier flags. Used for view-as. */
+  readOnly?: boolean;
+  extraClaims?: Record<string, unknown>;
 }
 
 export async function mintStaffToken(
   supabase: SupabaseClient,
   staffId: string,
   platformOwner: boolean,
+  options?: MintStaffTokenOptions,
 ): Promise<string> {
   const { data: staffRow } = await supabase
     .from("staff")
@@ -193,18 +193,22 @@ export async function mintStaffToken(
     return Object.keys(chapter_scopes).length > 0 ? { ...entry, chapter_scopes } : entry;
   });
 
-  const key = await signingKey();
-  return await create(
-    { alg: "HS256", typ: "JWT" },
-    {
-      exp: getNumericDate(60 * 60),
-      actor_type: "staff",
-      staff_id: staffId,
-      platform_owner: platformOwner,
-      can_verify_identity: Boolean(staffRow?.can_verify_identity || staffRow?.platform_owner),
-      org_roles: Array.from(orgIds).map((organizationId) => ({ organization_id: organizationId })),
-      module_access: moduleAccess,
-    },
-    key,
-  );
+  const readOnly = Boolean(options?.readOnly);
+  const moduleAccessOut = readOnly ? toReadOnlyModuleAccess(moduleAccess) : moduleAccess;
+  const claims: Record<string, unknown> = {
+    exp: getNumericDate(options?.ttlSeconds ?? 60 * 60),
+    actor_type: options?.actorType ?? "staff",
+    staff_id: staffId,
+    platform_owner: readOnly ? false : platformOwner,
+    can_verify_identity: readOnly ? false : Boolean(staffRow?.can_verify_identity || staffRow?.platform_owner),
+    org_roles: Array.from(orgIds).map((organizationId) => ({ organization_id: organizationId })),
+    module_access: moduleAccessOut,
+    ...options?.extraClaims,
+  };
+  if (readOnly) {
+    claims.platform_owner = false;
+    claims.can_verify_identity = false;
+    claims.writes_blocked = true;
+  }
+  return await signStaffJwt(claims);
 }

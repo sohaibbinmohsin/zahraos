@@ -17,7 +17,7 @@
 // tighten it.
 export const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type",
+  "Access-Control-Allow-Headers": "authorization, content-type, x-zahra-impersonation",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 

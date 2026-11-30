@@ -21,6 +21,7 @@ export interface TeamMember {
   lastActiveLabel: string;
   enforce2fa: boolean;
   expiresAt: string | null;
+  platformOwner?: boolean;
   assignments: MemberAssignment[];
 }
 export interface TeamRole {
@@ -330,7 +331,7 @@ export function TeamAccessProvider({ children }: { children: React.ReactNode }) 
       if (staffIds.length > 0) {
         const { data } = await supabase
           .from("staff")
-          .select("id, full_name, email, status, deactivated_at, expires_at")
+          .select("id, full_name, email, status, deactivated_at, expires_at, platform_owner")
           .in("id", staffIds);
         staffRows = data ?? [];
       }
@@ -350,6 +351,7 @@ export function TeamAccessProvider({ children }: { children: React.ReactNode }) 
         lastActiveLabel: s.status === "invited" ? "Invited (Pending Sign-in)" : "—",
         enforce2fa: enforce2faByStaff.get(s.id as string) ?? true,
         expiresAt: (s.expires_at as string) ?? null,
+        platformOwner: Boolean(s.platform_owner),
         assignments: assignmentsByStaff.get(s.id as string) ?? [],
       })));
 

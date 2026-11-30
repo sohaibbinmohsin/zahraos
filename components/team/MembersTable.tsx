@@ -10,12 +10,14 @@ function initials(name: string) {
 }
 
 export function MembersTable({
-  members, roles, chapters, onEdit,
+  members, roles, chapters, onEdit, onViewAs, currentStaffId,
 }: {
   members: TeamMember[];
   roles: TeamRole[];
   chapters: Chapter[];
   onEdit: (memberId: string) => void;
+  onViewAs?: (member: TeamMember) => void;
+  currentStaffId?: string | null;
 }) {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -145,9 +147,21 @@ export function MembersTable({
                       )}
                     </td>
                     <td style={{ textAlign: "right" }}>
-                      <button type="button" className="btn btn-secondary btn-xs" onClick={() => onEdit(m.id)}>
-                        Edit Access
-                      </button>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: ".35rem" }}>
+                        {onViewAs && m.status === "active" && m.id !== currentStaffId && !m.platformOwner
+                          && !(m.expiresAt && new Date(m.expiresAt).getTime() < Date.now()) && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-xs"
+                            onClick={() => onViewAs(m)}
+                          >
+                            View as
+                          </button>
+                        )}
+                        <button type="button" className="btn btn-secondary btn-xs" onClick={() => onEdit(m.id)}>
+                          Edit Access
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
