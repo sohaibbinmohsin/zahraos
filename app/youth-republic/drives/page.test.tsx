@@ -46,6 +46,12 @@ const allPerms: StaffPermissions = {
   hasChapterPermission: () => true,
 };
 
+function cardActionLabels(name: string): string[] {
+  const card = screen.getByText(name).closest(".opp-card") as HTMLElement;
+  const actions = card.querySelector(".opp-card-actions") as HTMLElement;
+  return [...actions.children].map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim());
+}
+
 function renderDrives() {
   return render(
     <ToastProvider>
@@ -403,6 +409,97 @@ describe("YouthRepublicOpportunitiesPage", () => {
     expect(within(footer).getByRole("button", { name: "Share" })).toBeInTheDocument();
     expect(within(footer).getByRole("link", { name: /View Applicants/i })).toBeInTheDocument();
     expect(within(footer).queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+    expect(cardActionLabels("Beach Cleanup")).toEqual(["Edit", "Share", "View Applicants"]);
+  });
+
+  it("puts Share after Edit and the dark action at the right end of every card", async () => {
+    vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+      opportunities: [
+        {
+          id: "opp-open",
+          name: "Open Drive",
+          orgName: "Green Org",
+          orgLogoUrl: null,
+          type: "community",
+          city: "Lahore",
+          online: false,
+          computedStatus: "open",
+          description: "Open",
+          capacity: 8,
+          filledCount: 0,
+          applicationDeadline: null,
+          activityStartAt: null,
+          activityEndAt: null,
+          deactivatedAt: null,
+        },
+        {
+          id: "opp-done",
+          name: "Finished Drive",
+          orgName: "Green Org",
+          orgLogoUrl: null,
+          type: "environment",
+          city: "Lahore",
+          online: false,
+          computedStatus: "completed",
+          description: "Done",
+          capacity: 8,
+          filledCount: 8,
+          applicationDeadline: null,
+          activityStartAt: null,
+          activityEndAt: null,
+          deactivatedAt: null,
+        },
+        {
+          id: "opp-draft",
+          name: "Draft Drive",
+          orgName: "Green Org",
+          orgLogoUrl: null,
+          type: "education",
+          city: "Lahore",
+          online: false,
+          computedStatus: "draft",
+          description: "Draft",
+          capacity: 8,
+          filledCount: 0,
+          applicationDeadline: null,
+          activityStartAt: null,
+          activityEndAt: null,
+          deactivatedAt: null,
+        },
+        {
+          id: "opp-archived",
+          name: "Archived Drive",
+          orgName: "Green Org",
+          orgLogoUrl: null,
+          type: "health",
+          city: "Lahore",
+          online: false,
+          computedStatus: "closed",
+          description: "Archived",
+          capacity: 8,
+          filledCount: 1,
+          applicationDeadline: null,
+          activityStartAt: null,
+          activityEndAt: null,
+          deactivatedAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+      total: 4,
+      facets: { cities: [], orgs: [] },
+    });
+
+    renderWithSwr(<YouthRepublicOpportunitiesPage />);
+    await screen.findByText("Open Drive");
+
+    expect(cardActionLabels("Open Drive")).toEqual(["Edit", "Share", "View Applicants"]);
+    expect(cardActionLabels("Finished Drive")).toEqual(["Edit", "Share", "Impact & Stats"]);
+    expect(cardActionLabels("Draft Drive")).toEqual(["Edit", "Share", "Publish drive"]);
+    expect(cardActionLabels("Archived Drive")).toEqual(["Restore", "Share", "Delete"]);
+
+    for (const name of ["Open Drive", "Finished Drive", "Draft Drive"]) {
+      const actions = screen.getByText(name).closest(".opp-card")!.querySelector(".opp-card-actions")!;
+      expect(actions.lastElementChild).toHaveClass("btn-dark");
+    }
   });
 
   it("does not reserve an empty band under the drive title", () => {
@@ -597,6 +694,7 @@ describe("YouthRepublicOpportunitiesPage", () => {
       expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Publish drive/i })).not.toBeInTheDocument();
       expect(screen.getByRole("link", { name: /View Applicants/i })).toBeInTheDocument();
+      expect(cardActionLabels("Chapter Drive")).toEqual(["Share", "View Applicants"]);
 
       // Sharing a public link is a read action, so view-as keeps it.
       await user.click(screen.getByRole("button", { name: "Share" }));

@@ -441,6 +441,24 @@ export default function YouthRepublicDrivesPage() {
             const archived = Boolean(opp.deactivatedAt);
             const isDraft = opp.computedStatus === "draft";
             const { pill, running } = cardStatus(opp, archived);
+            const shareButton = (
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={() => void copyDriveLink(opp.id)}
+              >
+                <span className="icon-svg">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <circle cx="18" cy="5" r="3" />
+                    <circle cx="6" cy="12" r="3" />
+                    <circle cx="18" cy="19" r="3" />
+                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                  </svg>
+                </span>
+                <span>Share</span>
+              </button>
+            );
 
             return (
               <div key={opp.id} className="opp-card" style={archived ? { opacity: 0.6 } : undefined}>
@@ -540,8 +558,8 @@ export default function YouthRepublicDrivesPage() {
 
                   <div className="opp-card-actions">
                     {archived ? (
-                      perms.hasChapterPermission("opportunities:write", opp.chapterId) && (
-                        <>
+                      <>
+                        {perms.hasChapterPermission("opportunities:write", opp.chapterId) && (
                           <LoadingButton
                             className="btn btn-secondary btn-xs"
                             disabled={busy?.id === opp.id}
@@ -551,6 +569,9 @@ export default function YouthRepublicDrivesPage() {
                           >
                             Restore
                           </LoadingButton>
+                        )}
+                        {shareButton}
+                        {perms.hasChapterPermission("opportunities:write", opp.chapterId) && (
                           <LoadingButton
                             className="btn btn-danger btn-xs"
                             disabled={busy?.id === opp.id}
@@ -560,8 +581,8 @@ export default function YouthRepublicDrivesPage() {
                           >
                             Delete
                           </LoadingButton>
-                        </>
-                      )
+                        )}
+                      </>
                     ) : (
                       <>
                         {perms.hasChapterPermission("opportunities:write", opp.chapterId) && (
@@ -581,6 +602,8 @@ export default function YouthRepublicDrivesPage() {
                             <span>Edit</span>
                           </LoadingButton>
                         )}
+
+                        {shareButton}
 
                         {isDraft ? (
                           perms.canPublishDrives && (
@@ -635,23 +658,6 @@ export default function YouthRepublicDrivesPage() {
                         )}
                       </>
                     )}
-
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-xs"
-                      onClick={() => void copyDriveLink(opp.id)}
-                    >
-                      <span className="icon-svg">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                          <circle cx="18" cy="5" r="3" />
-                          <circle cx="6" cy="12" r="3" />
-                          <circle cx="18" cy="19" r="3" />
-                          <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
-                          <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
-                        </svg>
-                      </span>
-                      <span>Share</span>
-                    </button>
                   </div>
                 </div>
               </div>
