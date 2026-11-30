@@ -187,19 +187,83 @@ export function requestClientMeta(headers: { get(name: string): string | null })
   return { ip: ip || null, userAgent: headers.get("user-agent") };
 }
 
-/** Keep only read grants so a view-as token cannot authorize a write by itself. */
+const MUTATING_ACTIONS = new Set(["write", "update", "delete"]);
+
+/**
+ * The `:read` grant a view-as token should keep for this permission.
+ * `resource:write|update|delete` becomes `resource:read` so a role that was
+ * only issued the write (Chapter Lead still has `opportunities:write` and
+ * not `opportunities:read`) can still open the page. Anything else is dropped.
+ */
+function readGrantFor(permission: string): string | null {
+  const split = permission.lastIndexOf(":");
+  if (split <= 0) return null;
+  const resource = permission.slice(0, split);
+  const action = permission.slice(split + 1);
+  if (!resource) return null;
+  if (action === "read") return permission;
+  if (MUTATING_ACTIONS.has(action)) return `${resource}:read`;
+  return null;
+}
+
+/** `null` means the grant is org-wide. A non-empty list is the chapter scope. */
+function chapterScopeOf(
+  scopes: Record<string, string[]> | undefined,
+  permission: string,
+): string[] | null {
+  const listed = scopes?.[permission];
+  return listed && listed.length > 0 ? listed : null;
+}
+
+/**
+ * Keep a read-only copy of module access.
+ *
+ * Write, update, and delete grants are removed so the token cannot authorize
+ * a mutation. Each of those grants is folded into the matching `:read` grant,
+ * and its chapter scope comes with it. An org-wide grant stays org-wide: one
+ * unrestricted key must not be narrowed to a chapter, or a view-as session
+ * would see less than the person can. A write-only chapter grant becomes a
+ * read grant for those same chapters, which is what opens Drives for a
+ * Chapter Lead.
+ */
 export function toReadOnlyModuleAccess<T extends {
   permissions: string[];
   chapter_scopes?: Record<string, string[]>;
 }>(entries: T[]): T[] {
   return entries.flatMap((entry) => {
-    const permissions = entry.permissions.filter((permission) => permission.endsWith(":read"));
+    const permissions: string[] = [];
+    const seen = new Set<string>();
+    // `null` = org-wide. Once a key is org-wide it stays org-wide.
+    const readScope = new Map<string, string[] | null>();
+
+    for (const permission of entry.permissions) {
+      const readKey = readGrantFor(permission);
+      if (!readKey) continue;
+      if (!seen.has(readKey)) {
+        seen.add(readKey);
+        permissions.push(readKey);
+      }
+      const scope = chapterScopeOf(entry.chapter_scopes, permission);
+      const prev = readScope.get(readKey);
+      if (prev === undefined) {
+        readScope.set(readKey, scope === null ? null : [...scope]);
+      } else if (prev === null || scope === null) {
+        readScope.set(readKey, null);
+      } else {
+        readScope.set(readKey, [...new Set([...prev, ...scope])]);
+      }
+    }
+
     if (permissions.length === 0) return [];
-    const scopes = entry.chapter_scopes
-      ? Object.fromEntries(Object.entries(entry.chapter_scopes).filter(([key]) => key.endsWith(":read")))
-      : undefined;
+
+    const chapter_scopes: Record<string, string[]> = {};
+    for (const key of permissions) {
+      const scope = readScope.get(key);
+      if (scope && scope.length > 0) chapter_scopes[key] = scope;
+    }
+
     const next: T = { ...entry, permissions };
-    if (scopes && Object.keys(scopes).length > 0) next.chapter_scopes = scopes;
+    if (Object.keys(chapter_scopes).length > 0) next.chapter_scopes = chapter_scopes;
     else delete next.chapter_scopes;
     return [next];
   });

@@ -162,7 +162,91 @@ describe("write block", () => {
         permissions: ["applications:read", "hours:read"],
         chapter_scopes: { "hours:read": ["c1"] },
       },
+      {
+        organization_id: "org-1",
+        module: "youth-republic",
+        permissions: ["team:read"],
+      },
     ]);
+  });
+
+  it("keeps Drives visible for a chapter lead whose only drive grant is opportunities:write", () => {
+    // Live Chapter Lead rows were Operations Lead (0013/0017): opportunities:write
+    // and no opportunities:read. Migration 0018 renamed the role and added
+    // chapters permissions, but did not attach opportunities:read. A chapter
+    // assignment scopes every key the role does hold.
+    const [access] = toReadOnlyModuleAccess([
+      {
+        organization_id: "org-rizq",
+        module: "youth-republic",
+        permissions: [
+          "opportunities:write",
+          "noticeboard:write",
+          "applications:update",
+          "applications:read",
+          "hours:update",
+          "hours:read",
+          "chapters:write",
+          "chapters:read",
+        ],
+        chapter_scopes: {
+          "opportunities:write": ["lhr"],
+          "noticeboard:write": ["lhr"],
+          "applications:update": ["lhr"],
+          "applications:read": ["lhr"],
+          "hours:update": ["lhr"],
+          "hours:read": ["lhr"],
+          "chapters:write": ["lhr"],
+          "chapters:read": ["lhr"],
+        },
+      },
+    ]);
+
+    expect(access.permissions).toEqual([
+      "opportunities:read",
+      "noticeboard:read",
+      "applications:read",
+      "hours:read",
+      "chapters:read",
+    ]);
+    expect(access.permissions).not.toContain("opportunities:write");
+    expect(access.permissions).not.toContain("applications:update");
+    expect(access.chapter_scopes).toEqual({
+      "opportunities:read": ["lhr"],
+      "noticeboard:read": ["lhr"],
+      "applications:read": ["lhr"],
+      "hours:read": ["lhr"],
+      "chapters:read": ["lhr"],
+    });
+  });
+
+  it("does not narrow an org-wide read when a write grant is chapter-scoped", () => {
+    const [access] = toReadOnlyModuleAccess([
+      {
+        organization_id: "org-1",
+        module: "youth-republic",
+        permissions: ["opportunities:read", "opportunities:write"],
+        chapter_scopes: { "opportunities:write": ["lhr"] },
+      },
+    ]);
+    expect(access.permissions).toEqual(["opportunities:read"]);
+    expect(access.chapter_scopes).toBeUndefined();
+  });
+
+  it("unions chapter scopes when write and update cover different chapters", () => {
+    const [access] = toReadOnlyModuleAccess([
+      {
+        organization_id: "org-1",
+        module: "youth-republic",
+        permissions: ["opportunities:write", "opportunities:update"],
+        chapter_scopes: {
+          "opportunities:write": ["lhr"],
+          "opportunities:update": ["isb"],
+        },
+      },
+    ]);
+    expect(access.permissions).toEqual(["opportunities:read"]);
+    expect(access.chapter_scopes).toEqual({ "opportunities:read": ["lhr", "isb"] });
   });
 
   it("puts the write-block claim on the token without a password", () => {
