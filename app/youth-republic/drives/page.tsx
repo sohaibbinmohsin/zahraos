@@ -120,6 +120,10 @@ function publishBlockers(d: OpportunityDetail): string[] {
   return missing;
 }
 
+function drivesLoadErrorMessage(err: unknown): string {
+  return err instanceof Error ? `Could not load drives: ${err.message}` : "Could not load drives.";
+}
+
 export default function YouthRepublicDrivesPage() {
   const organizationId = useSelectedOrg();
   const accessToken = useShellAccessToken();
@@ -140,7 +144,8 @@ export default function YouthRepublicDrivesPage() {
   // Cached by org, so coming back to this tab renders the previous list
   // immediately and revalidates underneath instead of flashing a skeleton.
   const {
-    data: opportunities = [],
+    data,
+    error: drivesError,
     isLoading,
     mutate,
   } = useSWR(
@@ -152,10 +157,13 @@ export default function YouthRepublicDrivesPage() {
     {
       shouldRetryOnError: false,
       revalidateOnFocus: false,
-      onError: (err) =>
-        showToast(err instanceof Error ? `Could not load drives: ${err.message}` : "Could not load drives.", "error"),
+      onError: (err) => showToast(drivesLoadErrorMessage(err), "error"),
     },
   );
+  // A failed fetch leaves `data` unset. Defaulting it to [] made the empty
+  // board look like a successful "no drives yet" result.
+  const opportunities = data ?? [];
+  const loadFailed = data === undefined && drivesError != null;
   const loading = isLoading;
   const load = mutate;
 
@@ -624,7 +632,16 @@ export default function YouthRepublicDrivesPage() {
         </div>
       )}
 
-      {!loading && filteredOpportunities.length === 0 && (
+      {!loading && loadFailed && (
+        <div className="panel p-8 text-center" role="alert">
+          <p className="text-sm text-[var(--ink-2)]">{drivesLoadErrorMessage(drivesError)}</p>
+          <button type="button" className="btn btn-secondary btn-sm mt-4" onClick={() => void load()}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!loading && !loadFailed && filteredOpportunities.length === 0 && (
         <div className="panel p-8 text-center">
           <p className="text-sm text-[var(--ink-2)]">
             {opportunities.length === 0
