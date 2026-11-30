@@ -1408,7 +1408,14 @@ function AppShellContent({
             <div className="sidebar-credit">
               <div className="sidebar-copy">ZahraOS &copy; 2026</div>
               <div className="sidebar-project">
-                <span>A free software by The Mohsin Project</span>
+                <a
+                  href="https://themohsinproject.org"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="sidebar-project-link"
+                >
+                  A free software by The Mohsin Project
+                </a>
                 <img
                   src="/assets/mohsin-project-white-bird.png"
                   alt="The Mohsin Project"

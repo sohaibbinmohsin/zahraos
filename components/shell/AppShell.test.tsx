@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { render, screen, waitFor, within, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -421,9 +423,22 @@ describe("AppShell", () => {
 
     // Sidebar footer: ZahraOS © 2026 and Mohsin Project white bird
     expect(screen.getByText(/ZahraOS © 2026/i)).toBeInTheDocument();
-    expect(screen.getByText("A free software by The Mohsin Project")).toBeInTheDocument();
+    const credit = screen.getByRole("link", { name: "A free software by The Mohsin Project" });
+    expect(credit).toHaveAttribute("href", "https://themohsinproject.org");
+    expect(credit).toHaveAttribute("target", "_blank");
+    expect(credit).toHaveAttribute("rel", "noopener noreferrer");
+    expect(credit).toHaveClass("sidebar-project-link");
+    expect(credit.querySelector("img")).toBeNull();
     const birdImg = screen.getByRole("img", { name: "The Mohsin Project" });
     expect(birdImg).toHaveAttribute("src", "/assets/mohsin-project-white-bird.png");
+    expect(credit.parentElement).toContainElement(birdImg);
+
+    const css = readFileSync(path.join(process.cwd(), "app/globals.css"), "utf8");
+    const creditRule = css.match(/\.sidebar-project-link[\s\S]*?\{[^}]+\}/)?.[0] ?? "";
+    expect(creditRule).toContain(":hover");
+    expect(creditRule).toContain(":visited");
+    expect(creditRule).toContain("color: inherit");
+    expect(creditRule).toContain("text-decoration: none");
 
     // Sidebar badges: Opportunities and Volunteers have no badges
     expect(document.getElementById("side-badge-opps")).toBeNull();
