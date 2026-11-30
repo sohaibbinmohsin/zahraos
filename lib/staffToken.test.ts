@@ -71,12 +71,13 @@ describe("decodeStaffTokenClaims", () => {
     expect(claims.moduleAccess[0].chapterScopes).toEqual({ "opportunities:write": ["c1", "c2"] });
   });
 
-  it("reads the view-as write-block claims", () => {
+  it("reads the view-as write-block claims and strips identity review", () => {
     const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
     const payload = btoa(JSON.stringify({
       actor_type: "impersonation",
       staff_id: "target-1",
       platform_owner: false,
+      can_verify_identity: true,
       writes_blocked: true,
       impersonating: true,
       impersonator_staff_id: "owner-1",
@@ -93,5 +94,38 @@ describe("decodeStaffTokenClaims", () => {
     expect(claims.impersonationId).toBe("log-1");
     expect(claims.staffId).toBe("target-1");
     expect(claims.platformOwner).toBe(false);
+    expect(claims.canVerifyIdentity).toBe(false);
+  });
+
+  it("exposes can_verify_identity and treats a missing claim as false", () => {
+    const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+    const withClaim = btoa(JSON.stringify({
+      actor_type: "staff",
+      staff_id: "staff-1",
+      platform_owner: true,
+      can_verify_identity: true,
+      org_roles: [],
+      module_access: [],
+    }));
+    expect(decodeStaffTokenClaims(`${header}.${withClaim}.sig`).canVerifyIdentity).toBe(true);
+
+    const withoutClaim = btoa(JSON.stringify({
+      actor_type: "staff",
+      staff_id: "staff-1",
+      platform_owner: true,
+      org_roles: [],
+      module_access: [],
+    }));
+    expect(decodeStaffTokenClaims(`${header}.${withoutClaim}.sig`).canVerifyIdentity).toBe(false);
+
+    const explicitFalse = btoa(JSON.stringify({
+      actor_type: "staff",
+      staff_id: "staff-1",
+      platform_owner: false,
+      can_verify_identity: false,
+      org_roles: [],
+      module_access: [],
+    }));
+    expect(decodeStaffTokenClaims(`${header}.${explicitFalse}.sig`).canVerifyIdentity).toBe(false);
   });
 });

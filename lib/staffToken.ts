@@ -4,6 +4,8 @@ export interface StaffTokenClaims {
   actorType: string;
   staffId: string;
   platformOwner: boolean;
+  /** Staff JWT claim. Minted for the platform owner and for staff flagged can_verify_identity. */
+  canVerifyIdentity: boolean;
   orgRoles: { organizationId: string }[];
   moduleAccess: {
     organizationId: string;
@@ -46,11 +48,15 @@ export function decodeStaffTokenClaims(token: string): StaffTokenClaims {
   const payload = decodeJwtPayload(token);
   if (!payload) throw new Error("invalid_staff_token");
   const impersonating = tokenClaimsBlockWrites(payload);
+  // View-as tokens are minted with can_verify_identity false. Ignore the claim
+  // if it is still present so the identity queue stays hidden while impersonating.
+  const canVerifyIdentity = !impersonating && payload.can_verify_identity === true;
 
   return {
     actorType: String(payload.actor_type ?? "staff"),
     staffId: String(payload.staff_id ?? ""),
     platformOwner: Boolean(payload.platform_owner),
+    canVerifyIdentity,
     impersonating,
     writesBlocked: impersonating,
     impersonatorStaffId: typeof payload.impersonator_staff_id === "string" ? payload.impersonator_staff_id : null,

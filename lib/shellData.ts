@@ -207,6 +207,10 @@ function landingAccessForOrg(shell: ShellData, orgId: string): LandingAccess {
     canViewApplications,
     canViewHours,
     canViewVolunteers,
+    canVerifyIdentity:
+      shell.claims.canVerifyIdentity === true &&
+      shell.claims.impersonating !== true &&
+      shell.claims.writesBlocked !== true,
     canViewOrganization: isAdmin || canManageTeam || has("chapters:read") || has("chapters:write"),
     canViewInquiries: hasOrgWide("inquiries:read") || hasOrgWide("inquiries:write"),
     canManageTeam,

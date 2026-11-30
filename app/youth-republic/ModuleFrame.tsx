@@ -83,6 +83,21 @@ const TAB_META: TabMetaItem[] = [
     ),
     key: null,
   },
+  {
+    href: "/youth-republic/identity",
+    label: "Identity verification",
+    permission: "canVerifyIdentity",
+    icon: (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <circle cx="9" cy="10" r="2" />
+        <path d="M15 8h3" />
+        <path d="M15 12h3" />
+        <path d="M7 16h10" />
+      </svg>
+    ),
+    key: null,
+  },
 ];
 
 export function YouthRepublicModuleFrame({ children }: { children: React.ReactNode }) {

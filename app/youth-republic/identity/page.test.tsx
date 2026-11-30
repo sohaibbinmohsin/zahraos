@@ -1,0 +1,258 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithSwr } from "@/tests/renderWithSwr";
+import * as youthRepublicFunctions from "@/lib/youthRepublicFunctions";
+import * as shell from "@/components/shell/AppShell";
+import { useStaffPermissions, type StaffPermissions } from "@/components/shell/useStaffPermissions";
+import IdentityVerificationPage from "./page";
+import type { PendingVolunteer } from "@/lib/youthRepublicFunctions";
+
+vi.mock("@/lib/youthRepublicFunctions");
+vi.mock("@/components/shell/useStaffPermissions", () => ({
+  useStaffPermissions: vi.fn(),
+}));
+vi.mock("@/components/shell/AppShell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/shell/AppShell")>();
+  return { ...actual, useShellStaffToken: vi.fn() };
+});
+
+const SIGNED = "https://files.example/volunteer/vol-1/att-1.jpg?X-Amz-Signature=super-secret";
+const DOCUMENT_NUMBER = "35202-1234567-1";
+
+const volunteer: PendingVolunteer = {
+  id: "vol-1",
+  volunteerCode: "YR-2026-000001",
+  fullName: "Aisha Khan",
+  dob: "2001-05-01",
+  idDocType: "cnic",
+  idDocNumber: DOCUMENT_NUMBER,
+  city: "Lahore",
+  institution: "LUMS",
+  submittedAt: "2026-08-01T00:00:00.000Z",
+  idDocAttachmentId: "att-1",
+};
+
+const allPerms: StaffPermissions = {
+  canAccessDashboard: true,
+  canViewDrives: true,
+  canCreateDrives: true,
+  canPublishDrives: true,
+  canViewApplications: true,
+  canTriageApplications: true,
+  canViewHours: true,
+  canApproveHours: true,
+  canViewVolunteers: true,
+  canVerifyIdentity: true,
+  canViewOrganization: true,
+  canManageTeam: true,
+  canManageOrgProfile: true,
+  canCreateChapters: true,
+  canEditChapter: () => true,
+  canViewInquiries: true,
+  isChapterScoped: false,
+  scopedChapterIds: null,
+  hasChapterPermission: () => true,
+};
+
+function jpegResponse() {
+  return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+    status: 200,
+    headers: { "content-type": "image/jpeg" },
+  });
+}
+
+describe("IdentityVerificationPage", () => {
+  beforeEach(() => {
+    vi.mocked(shell.useShellStaffToken).mockReturnValue("staff-jwt");
+    vi.mocked(useStaffPermissions).mockReturnValue(allPerms);
+    vi.mocked(youthRepublicFunctions.listPendingVolunteers).mockResolvedValue({
+      volunteers: [volunteer],
+      total: 1,
+    });
+    vi.mocked(youthRepublicFunctions.getAttachment).mockResolvedValue({ url: SIGNED });
+    vi.mocked(youthRepublicFunctions.verifyVolunteer).mockReset();
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => "blob:identity-preview"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => jpegResponse()));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    URL.revokeObjectURL = () => {};
+  });
+
+  it("lists pending volunteers without showing document numbers until review", async () => {
+    renderWithSwr(<IdentityVerificationPage />);
+
+    expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
+    expect(screen.getByText("YR-2026-000001")).toBeInTheDocument();
+    expect(screen.getByText("CNIC")).toBeInTheDocument();
+    expect(screen.getByText("On file")).toBeInTheDocument();
+    expect(screen.getByText("1 Aug 2026")).toBeInTheDocument();
+    expect(screen.getByText(/leaves them pending/i)).toBeInTheDocument();
+    expect(screen.queryByText(DOCUMENT_NUMBER)).not.toBeInTheDocument();
+    expect(screen.queryByText("Rejected")).not.toBeInTheDocument();
+    expect(youthRepublicFunctions.listPendingVolunteers).toHaveBeenCalledWith(
+      { limit: 25, offset: 0, search: undefined },
+      "staff-jwt",
+    );
+  });
+
+  it("opens the document through a signed URL that is not stored, then approves", async () => {
+    vi.mocked(youthRepublicFunctions.verifyVolunteer).mockResolvedValue({ status: "active" });
+    const user = userEvent.setup();
+    renderWithSwr(<IdentityVerificationPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Review" }));
+    expect(youthRepublicFunctions.getAttachment).toHaveBeenCalledWith({ attachmentId: "att-1" }, "staff-jwt");
+
+    const image = await screen.findByRole("img", { name: "Submitted identity document" });
+    expect(image).toHaveAttribute("src", "blob:identity-preview");
+    expect(document.body.innerHTML).not.toContain("super-secret");
+    expect(screen.getByText(DOCUMENT_NUMBER)).toBeInTheDocument();
+    expect(localStorage.setItem).not.toHaveBeenCalled();
+    expect(sessionStorage.setItem).not.toHaveBeenCalled();
+
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    fireEvent.load(image);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await user.click(screen.getByRole("button", { name: "Confirm approval" }));
+
+    await waitFor(() => {
+      expect(youthRepublicFunctions.verifyVolunteer).toHaveBeenCalledWith(
+        { volunteerId: "vol-1", decision: "verify" },
+        "staff-jwt",
+      );
+    });
+    const payload = vi.mocked(youthRepublicFunctions.verifyVolunteer).mock.calls[0][0];
+    expect(payload).not.toHaveProperty("reason");
+    expect(payload).not.toHaveProperty("status");
+    expect(JSON.stringify(payload)).not.toContain(DOCUMENT_NUMBER);
+  });
+
+  it("requires a reason to reject, keeps the volunteer pending, and drops the document", async () => {
+    let rejected = false;
+    vi.mocked(youthRepublicFunctions.listPendingVolunteers).mockImplementation(async () => ({
+      volunteers: [rejected ? { ...volunteer, idDocAttachmentId: null } : volunteer],
+      total: 1,
+    }));
+    vi.mocked(youthRepublicFunctions.verifyVolunteer).mockImplementation(async () => {
+      rejected = true;
+      return { status: "pending_verification" };
+    });
+    const user = userEvent.setup();
+    renderWithSwr(<IdentityVerificationPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Review" }));
+    const reject = await screen.findByRole("button", { name: "Reject" });
+    expect(reject).toBeDisabled();
+
+    await user.type(screen.getByLabelText("Reason for rejection"), DOCUMENT_NUMBER);
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/document number/i);
+    expect(youthRepublicFunctions.verifyVolunteer).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText("Reason for rejection"));
+    await user.type(screen.getByLabelText("Reason for rejection"), "Photo is blurry");
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+
+    await waitFor(() => {
+      expect(youthRepublicFunctions.verifyVolunteer).toHaveBeenCalledWith(
+        { volunteerId: "vol-1", decision: "reject", reason: "Photo is blurry" },
+        "staff-jwt",
+      );
+    });
+    const payload = vi.mocked(youthRepublicFunctions.verifyVolunteer).mock.calls[0][0];
+    expect(payload).not.toHaveProperty("status");
+    expect(JSON.stringify(payload)).not.toContain(DOCUMENT_NUMBER);
+
+    expect(await screen.findByText("Awaiting document")).toBeInTheDocument();
+    expect(screen.queryByText("Rejected")).not.toBeInTheDocument();
+    expect(screen.queryByText("pending_verification")).not.toBeInTheDocument();
+  });
+
+  it("does not fetch a document or offer a decision when nothing is on file", async () => {
+    vi.mocked(youthRepublicFunctions.listPendingVolunteers).mockResolvedValue({
+      volunteers: [{ ...volunteer, idDocAttachmentId: null }],
+      total: 1,
+    });
+    const user = userEvent.setup();
+    renderWithSwr(<IdentityVerificationPage />);
+
+    expect(await screen.findByText("Awaiting document")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(await screen.findByText(/No identity document is on file/i)).toBeInTheDocument();
+    expect(youthRepublicFunctions.getAttachment).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+  });
+
+  it("drops a signed URL that arrives after the review is closed", async () => {
+    let resolveAttachment: (value: { url: string }) => void = () => {};
+    vi.mocked(youthRepublicFunctions.getAttachment).mockImplementation(
+      () => new Promise((resolve) => {
+        resolveAttachment = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithSwr(<IdentityVerificationPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    resolveAttachment({ url: SIGNED });
+    await waitFor(() => expect(youthRepublicFunctions.getAttachment).toHaveBeenCalled());
+    expect(document.body.innerHTML).not.toContain("super-secret");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("searches and pages the queue", async () => {
+    vi.mocked(youthRepublicFunctions.listPendingVolunteers).mockResolvedValue({
+      volunteers: [volunteer],
+      total: 30,
+    });
+    const user = userEvent.setup();
+    renderWithSwr(<IdentityVerificationPage />);
+
+    expect(await screen.findByText("Showing 1–1 of 30")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.listPendingVolunteers).toHaveBeenLastCalledWith(
+        { limit: 25, offset: 25, search: undefined },
+        "staff-jwt",
+      );
+    });
+
+    await user.type(screen.getByLabelText("Search"), "Aisha");
+    await waitFor(() => {
+      expect(youthRepublicFunctions.listPendingVolunteers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "Aisha", offset: 0 }),
+        "staff-jwt",
+      );
+    });
+  });
+
+  it("hides the queue from staff without can_verify_identity", () => {
+    vi.mocked(useStaffPermissions).mockReturnValue({ ...allPerms, canVerifyIdentity: false });
+    renderWithSwr(<IdentityVerificationPage />);
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Access Denied/i })).toBeInTheDocument();
+    expect(screen.getByText(/Identity verification/i)).toBeInTheDocument();
+    expect(screen.queryByText("Aisha Khan")).not.toBeInTheDocument();
+    expect(youthRepublicFunctions.listPendingVolunteers).not.toHaveBeenCalled();
+    expect(youthRepublicFunctions.getAttachment).not.toHaveBeenCalled();
+    expect(youthRepublicFunctions.verifyVolunteer).not.toHaveBeenCalled();
+  });
+});
