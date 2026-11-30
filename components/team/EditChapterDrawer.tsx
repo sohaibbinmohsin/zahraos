@@ -333,7 +333,7 @@ export function EditChapterDrawer({
     } catch (err) {
       if (err instanceof Error && err.message === "volunteer_pending_verification") {
         setLookupError(
-          "This Youth Republic account has pending verification. Only verified members can be added to chapter leadership."
+          "This Youth Republic account is not verified. Pending and rejected accounts cannot be added to chapter leadership."
         );
       } else {
         setLookupError("No verified Youth Republic account found with this ID.");

@@ -703,6 +703,7 @@ function createRoleClaims(role: RoleDefinition): StaffTokenClaims {
     actorType: "staff",
     staffId: `staff-${role.id}`,
     platformOwner: role.platformOwner,
+    canVerifyIdentity: false,
     orgRoles: [{ organizationId: "org-1" }],
     moduleAccess: [
       {

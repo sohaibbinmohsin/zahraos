@@ -133,6 +133,7 @@ export function makeChapterLeadClaims(options?: LeadClaimsOptions): StaffTokenCl
     actorType: "staff",
     staffId,
     platformOwner: false,
+    canVerifyIdentity: false,
     orgRoles: [{ organizationId }],
     moduleAccess: [
       {
@@ -160,6 +161,7 @@ export function makeCityLeadClaims(options?: CityLeadClaimsOptions): StaffTokenC
     actorType: "staff",
     staffId,
     platformOwner: false,
+    canVerifyIdentity: false,
     orgRoles: [{ organizationId }],
     moduleAccess: [
       {

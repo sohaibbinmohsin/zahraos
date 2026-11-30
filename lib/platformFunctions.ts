@@ -412,6 +412,8 @@ export async function lookupYouthRepublicMember(
     if (response.status === 404 || data?.error === "volunteer_not_found") {
       throw new Error("volunteer_not_found");
     }
+    // youth-republic returns 422 volunteer_pending_verification for both
+    // pending_verification and rejected. Neither is a verified member.
     throw new Error(data?.error ?? "request_failed");
   }
   return data as YouthRepublicMemberLookupResult;

@@ -52,6 +52,7 @@ function makeClaims(chapterScopes?: Record<string, string[]>): StaffTokenClaims 
     actorType: "staff",
     staffId: "staff-1",
     platformOwner: false,
+    canVerifyIdentity: false,
     orgRoles: [{ organizationId: "org-1" }],
     moduleAccess: [
       {

@@ -103,6 +103,13 @@ async function callYouthRepublicFunctionForCsv(name: string, body: unknown, staf
   return response.text();
 }
 
+/** volunteers.status. Rejected leaves the pending queue until a new document is finalized. */
+export type VolunteerIdentityStatus =
+  | "pending_verification"
+  | "active"
+  | "inactive"
+  | "rejected";
+
 export interface VolunteerSummary {
   id: string;
   volunteerCode: string;
@@ -112,7 +119,7 @@ export interface VolunteerSummary {
   city: string;
   province: string;
   institution: string;
-  status: string;
+  status: VolunteerIdentityStatus;
 }
 export interface ListVolunteersPayload {
   organizationId: string;
@@ -263,8 +270,8 @@ export interface ApplicationListRow {
   applicantName: string | null;
   applicantEmail: string | null;
   applicantPhone: string | null;
-  /** volunteers.status: pending_verification | active | inactive. Active means identity was verified. */
-  volunteerStatus?: string | null;
+  /** volunteers.status. Active means identity was verified. */
+  volunteerStatus?: VolunteerIdentityStatus | null;
   /** volunteers.id_doc_type: cnic | b_form | passport. */
   idDocType?: string | null;
   answers: Record<string, unknown>;
@@ -408,8 +415,17 @@ export interface VerifyVolunteerPayload {
   decision: "verify" | "reject";
   reason?: string;
 }
+export interface VerifyVolunteerResult {
+  status: VolunteerIdentityStatus;
+  /**
+   * Reject only. False when the identity document could not be deleted.
+   * The volunteer is still rejected. Calling reject again retries cleanup.
+   * Approve omits this field.
+   */
+  identityDocumentRemoved?: boolean;
+}
 export function verifyVolunteer(payload: VerifyVolunteerPayload, staffToken: string) {
-  return callYouthRepublicFunction<{ status: string }>("verify-volunteer", payload, staffToken);
+  return callYouthRepublicFunction<VerifyVolunteerResult>("verify-volunteer", payload, staffToken);
 }
 
 export interface PendingVolunteer {
