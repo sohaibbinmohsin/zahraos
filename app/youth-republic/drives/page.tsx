@@ -645,7 +645,9 @@ export default function YouthRepublicDrivesPage() {
         <div className="panel p-8 text-center">
           <p className="text-sm text-[var(--ink-2)]">
             {opportunities.length === 0
-              ? "No drives yet. Use “Create Drive” to add one — it will appear on the volunteer noticeboard immediately."
+              ? perms.canCreateDrives
+                ? "No drives yet. Use “Create Drive” to add one — it will appear on the volunteer noticeboard immediately."
+                : "No drives yet."
               : "No drives match the selected status filter."}
           </p>
         </div>

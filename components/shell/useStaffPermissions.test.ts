@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { useStaffPermissions } from "./useStaffPermissions";
 import * as appShell from "@/components/shell/AppShell";
 import type { StaffTokenClaims } from "@/lib/staffToken";
+import { toReadOnlyModuleAccess } from "@/lib/impersonationPolicy";
 
 vi.mock("@/components/shell/AppShell", () => ({
   useStaffClaims: vi.fn(),
@@ -130,6 +131,104 @@ describe("useStaffPermissions", () => {
     expect(result.current.canViewVolunteers).toBe(false);
     expect(result.current.isChapterScoped).toBe(false);
     expect(result.current.scopedChapterIds).toBeNull();
+  });
+
+  it("lets a real chapter lead with only opportunities:write open and edit drives", () => {
+    vi.mocked(appShell.useStaffClaims).mockReturnValue(
+      mockClaims({
+        moduleAccess: [
+          {
+            organizationId: "org-1",
+            module: "youth-republic",
+            permissions: [
+              "opportunities:write",
+              "noticeboard:write",
+              "applications:update",
+              "applications:read",
+              "hours:update",
+              "hours:read",
+              "chapters:write",
+              "chapters:read",
+            ],
+            chapterScopes: {
+              "opportunities:write": ["lhr"],
+              "noticeboard:write": ["lhr"],
+              "applications:update": ["lhr"],
+              "applications:read": ["lhr"],
+              "hours:update": ["lhr"],
+              "hours:read": ["lhr"],
+              "chapters:write": ["lhr"],
+              "chapters:read": ["lhr"],
+            },
+          },
+        ],
+      })
+    );
+
+    const { result } = renderHook(() => useStaffPermissions());
+
+    expect(result.current.canViewDrives).toBe(true);
+    expect(result.current.canCreateDrives).toBe(true);
+    expect(result.current.canPublishDrives).toBe(true);
+    expect(result.current.hasChapterPermission("opportunities:write", "lhr")).toBe(true);
+    expect(result.current.hasChapterPermission("opportunities:write", "isb")).toBe(false);
+  });
+
+  it("shows Drives as read-only when viewing as that chapter lead", () => {
+    const [access] = toReadOnlyModuleAccess([
+      {
+        organization_id: "org-1",
+        module: "youth-republic",
+        permissions: [
+          "opportunities:write",
+          "noticeboard:write",
+          "applications:update",
+          "applications:read",
+          "hours:update",
+          "hours:read",
+          "chapters:write",
+          "chapters:read",
+        ],
+        chapter_scopes: {
+          "opportunities:write": ["lhr"],
+          "noticeboard:write": ["lhr"],
+          "applications:update": ["lhr"],
+          "applications:read": ["lhr"],
+          "hours:update": ["lhr"],
+          "hours:read": ["lhr"],
+          "chapters:write": ["lhr"],
+          "chapters:read": ["lhr"],
+        },
+      },
+    ]);
+
+    vi.mocked(appShell.useStaffClaims).mockReturnValue(
+      mockClaims({
+        actorType: "impersonation",
+        moduleAccess: [
+          {
+            organizationId: access.organization_id,
+            module: access.module,
+            permissions: access.permissions,
+            chapterScopes: access.chapter_scopes,
+          },
+        ],
+      })
+    );
+
+    const { result } = renderHook(() => useStaffPermissions());
+
+    expect(result.current.canViewDrives).toBe(true);
+    expect(result.current.canCreateDrives).toBe(false);
+    expect(result.current.canPublishDrives).toBe(false);
+    expect(result.current.canViewApplications).toBe(true);
+    expect(result.current.canTriageApplications).toBe(false);
+    expect(result.current.canViewHours).toBe(true);
+    expect(result.current.canApproveHours).toBe(false);
+    expect(result.current.canViewOrganization).toBe(true);
+    expect(result.current.hasChapterPermission("opportunities:read", "lhr")).toBe(true);
+    expect(result.current.hasChapterPermission("opportunities:read", "isb")).toBe(false);
+    expect(result.current.hasChapterPermission("opportunities:write", "lhr")).toBe(false);
   });
 
   it("evaluates Application Reviewer capabilities with unforced dashboard access", () => {

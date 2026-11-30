@@ -118,6 +118,7 @@ describe("Backend Role Management Handlers: Super Admin & Org Admin Authorizatio
               eq: async () => ({
                 data: [
                   { id: "perm-1", resource: "opportunities", action: "write" },
+                  { id: "perm-1b", resource: "opportunities", action: "read" },
                   { id: "perm-2", resource: "hours", action: "update" },
                   { id: "perm-3", resource: "hours", action: "read" },
                   { id: "perm-4", resource: "noticeboard", action: "write" },

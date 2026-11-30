@@ -519,6 +519,44 @@ describe("YouthRepublicOpportunitiesPage", () => {
   });
 
   describe("action button permissions gating", () => {
+    it("lists drives for a view-as chapter lead and hides create, edit, and publish", async () => {
+      vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+        opportunities: [{
+          id: "opp-ch-1",
+          name: "Chapter Drive",
+          chapterId: "lhr",
+          orgName: "Rizq Trust",
+          orgLogoUrl: null,
+          type: "community",
+          city: "Lahore",
+          online: false,
+          computedStatus: "open",
+          description: "Chapter desc",
+          capacity: 10,
+          filledCount: 0,
+          applicationDeadline: null,
+          activityStartAt: null,
+          activityEndAt: null,
+          deactivatedAt: null,
+        }],
+        total: 1,
+        facets: { cities: [], orgs: [] },
+      });
+      vi.mocked(useStaffPermissions).mockReturnValue({
+        ...allPerms,
+        canCreateDrives: false,
+        canPublishDrives: false,
+        hasChapterPermission: (key) => key === "opportunities:read",
+      });
+      renderWithSwr(<YouthRepublicOpportunitiesPage />);
+
+      await screen.findByText("Chapter Drive");
+      expect(screen.queryByRole("button", { name: /Create Drive/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Publish drive/i })).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /View Applicants/i })).toBeInTheDocument();
+    });
+
     it("hides Create Drive button when user lacks canCreateDrives", async () => {
       vi.mocked(useStaffPermissions).mockReturnValue({ ...allPerms, canCreateDrives: false });
       renderWithSwr(<YouthRepublicOpportunitiesPage />);
