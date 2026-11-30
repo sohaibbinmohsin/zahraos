@@ -58,6 +58,40 @@ describe("YouthRepublicOpportunitiesPage", () => {
     });
   });
 
+  it("shows a load error with retry instead of the empty board when listOpportunities fails", async () => {
+    vi.mocked(youthRepublicFunctions.listOpportunities).mockRejectedValueOnce(new Error("forbidden"));
+
+    const user = userEvent.setup();
+    renderWithSwr(<YouthRepublicOpportunitiesPage />);
+
+    expect(await screen.findByText("Could not load drives: forbidden")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByText(/No drives yet/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Beach Cleanup")).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load drives/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No drives yet/)).not.toBeInTheDocument();
+  });
+
+  it("shows the empty board only after a successful load with no drives", async () => {
+    vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+      opportunities: [],
+      total: 0,
+      facets: { cities: [], orgs: [] },
+    });
+
+    renderWithSwr(<YouthRepublicOpportunitiesPage />);
+
+    expect(
+      await screen.findByText(
+        "No drives yet. Use “Create Drive” to add one — it will appear on the volunteer noticeboard immediately.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not load drives/)).not.toBeInTheDocument();
+  });
+
   it("lists opportunities with their computed status and capitalized type tag", async () => {
     renderWithSwr(<YouthRepublicOpportunitiesPage />);
     expect(await screen.findByText("Beach Cleanup")).toBeInTheDocument();
