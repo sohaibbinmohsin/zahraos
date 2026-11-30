@@ -588,13 +588,23 @@ describe("YouthRepublicOpportunitiesPage", () => {
         canPublishDrives: false,
         hasChapterPermission: (key) => key === "opportunities:read",
       });
-      renderWithSwr(<YouthRepublicOpportunitiesPage />);
+      vi.stubEnv("NEXT_PUBLIC_YOUTH_REPUBLIC_URL", "");
+      const user = userEvent.setup();
+      renderDrives();
 
       await screen.findByText("Chapter Drive");
       expect(screen.queryByRole("button", { name: /Create Drive/i })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Publish drive/i })).not.toBeInTheDocument();
       expect(screen.getByRole("link", { name: /View Applicants/i })).toBeInTheDocument();
+
+      // Sharing a public link is a read action, so view-as keeps it.
+      await user.click(screen.getByRole("button", { name: "Share" }));
+      expect(await navigator.clipboard.readText()).toBe(
+        "https://youthrepublic.themohsinproject.org/opportunities/opp-ch-1",
+      );
+      expect(await screen.findByText("Drive link copied to clipboard")).toBeInTheDocument();
+      vi.unstubAllEnvs();
     });
 
     it("hides Create Drive button when user lacks canCreateDrives", async () => {
