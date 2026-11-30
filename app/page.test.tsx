@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { landingPathFor } from "@/lib/shellData";
+import { landingPathFor, youthRepublicBounceTarget } from "@/lib/shellData";
 import type { ShellData } from "@/lib/shellData";
 
 function makeShell(overrides: Partial<ShellData>): ShellData {
@@ -8,6 +8,7 @@ function makeShell(overrides: Partial<ShellData>): ShellData {
       actorType: "staff",
       staffId: "s1",
       platformOwner: false,
+      canVerifyIdentity: false,
       orgRoles: [{ organizationId: "org-1" }],
       moduleAccess: [],
     },
@@ -29,6 +30,7 @@ describe("landingPathFor", () => {
     const shell = makeShell({
       claims: {
         actorType: "staff", staffId: "s1", platformOwner: false,
+        canVerifyIdentity: false,
         orgRoles: [{ organizationId: "org-1" }],
         moduleAccess: [{ organizationId: "org-1", module: "youth-republic", permissions: ["applications:read"] }],
       },
@@ -40,6 +42,7 @@ describe("landingPathFor", () => {
     const shell = makeShell({
       claims: {
         actorType: "staff", staffId: "s1", platformOwner: false,
+        canVerifyIdentity: false,
         orgRoles: [{ organizationId: "org-1" }],
         moduleAccess: [{ organizationId: "org-1", module: "youth-republic", permissions: ["inquiries:read"] }],
       },
@@ -60,6 +63,7 @@ describe("landingPathFor", () => {
     const shell = makeShell({
       claims: {
         actorType: "staff", staffId: "s1", platformOwner: false,
+        canVerifyIdentity: false,
         orgRoles: [{ organizationId: "org-1" }],
         moduleAccess: [{
           organizationId: "org-1",
@@ -76,6 +80,7 @@ describe("landingPathFor", () => {
     const shell = makeShell({
       claims: {
         actorType: "staff", staffId: "s1", platformOwner: false,
+        canVerifyIdentity: false,
         orgRoles: [{ organizationId: "org-1" }],
         moduleAccess: [{ organizationId: "org-1", module: "youth-republic", permissions: ["team:write"] }],
       },
@@ -88,6 +93,7 @@ describe("landingPathFor", () => {
       availableOrgIds: ["org-1", "org-2"],
       claims: {
         actorType: "staff", staffId: "s1", platformOwner: false,
+        canVerifyIdentity: false,
         orgRoles: [{ organizationId: "org-1" }, { organizationId: "org-2" }],
         moduleAccess: [
           { organizationId: "org-1", module: "youth-republic", permissions: ["inquiries:read"] },
@@ -97,6 +103,64 @@ describe("landingPathFor", () => {
     });
     expect(landingPathFor(shell, "org-2")).toBe("/youth-republic/dashboard");
     expect(landingPathFor(shell, "org-1")).toBe("/team/organization/inquiries");
+  });
+
+  it("sends an identity verifier to the identity queue and keeps everyone else out of it", () => {
+    const verifier = makeShell({
+      claims: {
+        actorType: "staff",
+        staffId: "s1",
+        platformOwner: false,
+        canVerifyIdentity: true,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [],
+      },
+    });
+    expect(landingPathFor(verifier, "org-1")).toBe("/youth-republic/identity");
+    expect(youthRepublicBounceTarget(verifier, "org-1", "/youth-republic/identity")).toBeNull();
+    expect(youthRepublicBounceTarget(verifier, "org-1", "/youth-republic/volunteers")).toBe(
+      "/youth-republic/identity",
+    );
+
+    const admin = makeShell({ orgTiers: { "org-1": "admin" } });
+    expect(landingPathFor(admin, "org-1")).toBe("/youth-republic/dashboard");
+    expect(youthRepublicBounceTarget(admin, "org-1", "/youth-republic/identity")).toBe(
+      "/youth-republic/dashboard",
+    );
+
+    const owner = makeShell({
+      platformOwner: true,
+      claims: {
+        actorType: "staff",
+        staffId: "s1",
+        platformOwner: true,
+        canVerifyIdentity: true,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [],
+      },
+    });
+    expect(landingPathFor(owner, "org-1")).toBe("/youth-republic/dashboard");
+    expect(youthRepublicBounceTarget(owner, "org-1", "/youth-republic/identity")).toBeNull();
+
+    const ownerWithoutClaim = makeShell({ platformOwner: true });
+    expect(youthRepublicBounceTarget(ownerWithoutClaim, "org-1", "/youth-republic/identity")).toBe(
+      "/youth-republic/dashboard",
+    );
+
+    const viewingAs = makeShell({
+      claims: {
+        actorType: "impersonation",
+        staffId: "target-1",
+        platformOwner: false,
+        canVerifyIdentity: true,
+        impersonating: true,
+        writesBlocked: true,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [],
+      },
+    });
+    expect(landingPathFor(viewingAs, "org-1")).toBeNull();
+    expect(youthRepublicBounceTarget(viewingAs, "org-1", "/youth-republic/identity")).toBe("/");
   });
 
   it("returns null (no redirect) when there is no shell or no org access", () => {

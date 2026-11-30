@@ -202,7 +202,7 @@ describe("EditChapterDrawer", () => {
     expect(screen.queryByText("Verified YR Member")).not.toBeInTheDocument();
   });
 
-  it("shows specific error when YR ID has pending verification", async () => {
+  it("shows that pending and rejected Youth Republic accounts are not verified", async () => {
     const user = userEvent.setup();
     lookupYouthRepublicMember.mockRejectedValueOnce(new Error("volunteer_pending_verification"));
 
@@ -223,7 +223,7 @@ describe("EditChapterDrawer", () => {
     await waitFor(() => {
       expect(
         screen.getByText(
-          "This Youth Republic account has pending verification. Only verified members can be added to chapter leadership."
+          "This Youth Republic account is not verified. Pending and rejected accounts cannot be added to chapter leadership."
         )
       ).toBeInTheDocument();
     });

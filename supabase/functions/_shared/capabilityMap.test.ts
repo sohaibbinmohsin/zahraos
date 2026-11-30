@@ -6,8 +6,16 @@ Deno.test("gridToPermissionKeys expands each level", () => {
     drive: "granted", publish: "restricted", triage: "granted", hours: "read_only", team: "granted",
   };
   assertEquals(gridToPermissionKeys(grid), [
-    "applications:read", "applications:update", "hours:read", "opportunities:write", "team:write",
+    "applications:read", "applications:update", "hours:read", "opportunities:read", "opportunities:write", "team:write",
   ]);
+});
+
+Deno.test("drive read_only is opportunities:read and write-only still counts as granted", () => {
+  assertEquals(gridToPermissionKeys({
+    drive: "read_only", publish: "restricted", triage: "restricted", hours: "restricted", team: "restricted",
+  }), ["opportunities:read"]);
+  assertEquals(permissionKeysToGrid(["opportunities:write"]).drive, "granted");
+  assertEquals(permissionKeysToGrid(["opportunities:read"]).drive, "read_only");
 });
 
 Deno.test("permissionKeysToGrid is the inverse and defaults missing to restricted", () => {

@@ -187,6 +187,7 @@ describe("Test Leads Seed Fixtures & Credentials", () => {
       expect(decoded.actorType).toBe(expected.actorType);
       expect(decoded.staffId).toBe(expected.staffId);
       expect(decoded.platformOwner).toBe(expected.platformOwner);
+      expect(decoded.canVerifyIdentity).toBe(expected.canVerifyIdentity);
       expect(decoded.orgRoles).toEqual(expected.orgRoles);
       expect(decoded.moduleAccess).toEqual(expected.moduleAccess);
     });
@@ -202,6 +203,7 @@ describe("Test Leads Seed Fixtures & Credentials", () => {
       expect(decoded.actorType).toBe(expected.actorType);
       expect(decoded.staffId).toBe(expected.staffId);
       expect(decoded.platformOwner).toBe(expected.platformOwner);
+      expect(decoded.canVerifyIdentity).toBe(expected.canVerifyIdentity);
       expect(decoded.orgRoles).toEqual(expected.orgRoles);
       expect(decoded.moduleAccess).toEqual(expected.moduleAccess);
     });

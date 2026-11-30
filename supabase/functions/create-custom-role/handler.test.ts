@@ -44,7 +44,7 @@ Deno.test("createCustomRole stores the capability grid as role_permissions rows"
     const perm = p.permissions as unknown as { resource: string; action: string };
     return `${perm.resource}:${perm.action}`;
   }).sort();
-  assertEquals(keys, ["hours:read", "hours:update", "opportunities:write"]);
+  assertEquals(keys, ["hours:read", "hours:update", "opportunities:read", "opportunities:write"]);
   assertEquals(permissionKeysToGrid(keys).hours, "granted");
 });
 

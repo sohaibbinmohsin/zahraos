@@ -7,6 +7,7 @@ const none: LandingAccess = {
   canViewApplications: false,
   canViewHours: false,
   canViewVolunteers: false,
+  canVerifyIdentity: false,
   canViewOrganization: false,
   canViewInquiries: false,
   canManageTeam: false,
@@ -40,6 +41,13 @@ describe("firstAllowedDestination", () => {
     ).toEqual({ href: "/team/organization", label: "Organization" });
   });
 
+  it("lands an identity verifier with no other access on the identity queue", () => {
+    expect(firstAllowedDestination({ ...none, canVerifyIdentity: true })).toEqual({
+      href: "/youth-republic/identity",
+      label: "Identity verification",
+    });
+  });
+
   it("returns null when no page is allowed", () => {
     expect(firstAllowedDestination(none)).toBeNull();
   });
@@ -59,6 +67,15 @@ describe("youthRepublicRedirectTarget", () => {
         "/youth-republic/dashboard",
       ),
     ).toBeNull();
+  });
+
+  it("keeps an identity verifier on the queue and sends everyone else away", () => {
+    expect(
+      youthRepublicRedirectTarget({ ...none, canVerifyIdentity: true }, "/youth-republic/identity"),
+    ).toBeNull();
+    expect(
+      youthRepublicRedirectTarget({ ...none, canViewDrives: true }, "/youth-republic/identity"),
+    ).toBe("/youth-republic/drives");
   });
 
   it("sends a closed section to the first page they can open", () => {

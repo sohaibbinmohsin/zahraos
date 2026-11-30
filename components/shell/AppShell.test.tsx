@@ -149,6 +149,7 @@ describe("AppShell", () => {
     await waitFor(() => expect(screen.getByText("OP")).toBeInTheDocument());
     expect(screen.getByText("page content")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Organizations" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
   });
 
   it("shows Team & Access links for a platform_owner even with no staff_org_roles row, and lets them pick any organization", async () => {
@@ -218,6 +219,7 @@ describe("AppShell", () => {
     expect(screen.getByRole("link", { name: "Audit Log" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Organization" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Organizations" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
   });
 
   it("shows neither Team & Access nor Organizations for a regular staff member with no org_tier", async () => {
@@ -250,6 +252,7 @@ describe("AppShell", () => {
     expect(screen.queryByRole("link", { name: "Hours" })).not.toBeInTheDocument();
     expect(screen.queryByText("Hours Verification")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Applications" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Team Members" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Roles & Permissions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Audit Log" })).not.toBeInTheDocument();
@@ -868,5 +871,73 @@ describe("AppShell", () => {
 
     await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalled());
     await waitFor(() => expect(assignSpy).toHaveBeenCalledWith("/login"));
+  });
+
+  it("shows Identity verification only when the staff token has can_verify_identity", async () => {
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(
+      mockSupabase({
+        staffRow: { full_name: "Identity Reviewer", platform_owner: false },
+        orgTierRows: [],
+        organizations: [{ id: "org-1", name: "Rizq" }],
+      }) as never,
+    );
+    vi.mocked(fetchStaffToken).mockResolvedValue(
+      encodeFakeToken({
+        actor_type: "staff",
+        staff_id: "s-identity",
+        platform_owner: false,
+        can_verify_identity: true,
+        org_roles: [{ organization_id: "org-1" }],
+        module_access: [],
+      }),
+    );
+
+    render(
+      <AppShell>
+        <p>identity queue</p>
+      </AppShell>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Identity verification" })).toBeInTheDocument(),
+    );
+    expect(screen.getByRole("link", { name: "Identity verification" })).toHaveAttribute(
+      "href",
+      "/youth-republic/identity",
+    );
+    expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Volunteers" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Applications" })).not.toBeInTheDocument();
+  });
+
+  it("hides Identity verification while a view-as token still carries the claim", async () => {
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(
+      mockSupabase({
+        staffRow: { full_name: "Viewed Reviewer", platform_owner: false },
+        orgTierRows: [],
+        organizations: [{ id: "org-1", name: "Rizq" }],
+      }) as never,
+    );
+    vi.mocked(fetchStaffToken).mockResolvedValue(
+      encodeFakeToken({
+        actor_type: "impersonation",
+        staff_id: "s-target",
+        platform_owner: false,
+        can_verify_identity: true,
+        impersonating: true,
+        writes_blocked: true,
+        org_roles: [{ organization_id: "org-1" }],
+        module_access: [],
+      }),
+    );
+
+    render(
+      <AppShell>
+        <p>view as</p>
+      </AppShell>,
+    );
+
+    await waitFor(() => expect(screen.getByText("view as")).toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
   });
 });

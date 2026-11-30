@@ -901,7 +901,8 @@ function AppShellContent({
     perms.canViewDrives ||
     perms.canViewApplications ||
     perms.canViewHours ||
-    perms.canViewVolunteers;
+    perms.canViewVolunteers ||
+    perms.canVerifyIdentity;
   const showGovernanceNav =
     perms.canManageTeam ||
     perms.canViewOrganization ||
@@ -1275,6 +1276,25 @@ function AppShellContent({
                       <span className="nav-label">Volunteers</span>
                     </Link>
                   )}
+
+                  {perms.canVerifyIdentity && (
+                    <Link
+                      href="/youth-republic/identity"
+                      prefetch={false}
+                      aria-label="Identity verification"
+                      className={`sidebar-nav-item ${pathname?.startsWith("/youth-republic/identity") ? "active" : ""}`}
+                      onClick={() => setMobileSidebarOpen(false)}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="icon-svg flex-shrink-0" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="16" rx="2" />
+                        <circle cx="9" cy="10" r="2" />
+                        <path d="M15 8h3" />
+                        <path d="M15 12h3" />
+                        <path d="M7 16h10" />
+                      </svg>
+                      <span className="nav-label">Identity verification</span>
+                    </Link>
+                  )}
                 </>
               )}
 
@@ -1470,7 +1490,8 @@ function AppShellContent({
                               perms.canViewDrives ||
                               perms.canViewApplications ||
                               perms.canViewHours ||
-                              perms.canViewVolunteers
+                              perms.canViewVolunteers ||
+                              perms.canVerifyIdentity
                             ))
                         ? "Team & Governance"
                         : "Youth Republic"}
