@@ -54,6 +54,7 @@ const allPerms: StaffPermissions = {
   canViewHours: true,
   canApproveHours: true,
   canViewVolunteers: true,
+  canVerifyIdentity: false,
   canViewOrganization: true,
   canManageTeam: true,
   canManageOrgProfile: true,
@@ -127,5 +128,31 @@ describe("YouthRepublicModuleLayout", () => {
 
     expect(listApplications).not.toHaveBeenCalled();
     expect(listActivityHours).not.toHaveBeenCalled();
+  });
+
+  it("hides the identity verification tab without can_verify_identity", async () => {
+    render(
+      <YouthRepublicModuleFrame>
+        <p>screen content</p>
+      </YouthRepublicModuleFrame>,
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("shows the identity verification tab with can_verify_identity", async () => {
+    vi.mocked(useStaffPermissions).mockReturnValue({ ...allPerms, canVerifyIdentity: true });
+    render(
+      <YouthRepublicModuleFrame>
+        <p>screen content</p>
+      </YouthRepublicModuleFrame>,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Identity verification" })).toHaveAttribute(
+        "href",
+        "/youth-republic/identity",
+      );
+    });
   });
 });

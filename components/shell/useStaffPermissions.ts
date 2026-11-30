@@ -25,6 +25,14 @@ export interface StaffPermissions {
   // Volunteers Directory
   canViewVolunteers: boolean;
 
+  /**
+   * Identity verification queue. Comes from the staff token claim
+   * can_verify_identity, not from an org role or module permission.
+   * A view-as token never has it: mint strips the claim, and this hook
+   * hides the queue when the session is impersonating.
+   */
+  canVerifyIdentity: boolean;
+
   // Dashboard Access
   canAccessDashboard: boolean;
 
@@ -99,6 +107,13 @@ export function useStaffPermissions(): StaffPermissions {
 
   const canViewVolunteers = isAdmin || hasPerm("volunteers:read");
   const canManageTeam = isAdmin || hasPerm("team:write");
+  // Not granted to org admins. The backend accepts this claim only.
+  // View-as strips can_verify_identity and blocks verify-volunteer, so the
+  // queue stays hidden even if a token still carries the claim.
+  const canVerifyIdentity =
+    claims?.canVerifyIdentity === true &&
+    claims.impersonating !== true &&
+    claims.writesBlocked !== true;
 
   // Chapter scoping derivation
   const scopedChapterIds = useMemo(() => {
@@ -175,6 +190,7 @@ export function useStaffPermissions(): StaffPermissions {
       canViewHours,
       canApproveHours,
       canViewVolunteers,
+      canVerifyIdentity,
       canAccessDashboard,
       canViewOrganization,
       canManageTeam,
@@ -197,6 +213,7 @@ export function useStaffPermissions(): StaffPermissions {
       canViewHours,
       canApproveHours,
       canViewVolunteers,
+      canVerifyIdentity,
       canAccessDashboard,
       canViewOrganization,
       canManageTeam,

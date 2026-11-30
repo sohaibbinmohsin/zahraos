@@ -17,6 +17,7 @@ function mockClaims(overrides?: Partial<StaffTokenClaims>): StaffTokenClaims {
     actorType: "staff",
     staffId: "staff-1",
     platformOwner: false,
+    canVerifyIdentity: false,
     orgRoles: [{ organizationId: "org-1" }],
     moduleAccess: [
       {
@@ -53,6 +54,7 @@ describe("useStaffPermissions", () => {
     expect(result.current.canViewHours).toBe(false);
     expect(result.current.canApproveHours).toBe(false);
     expect(result.current.canViewVolunteers).toBe(false);
+    expect(result.current.canVerifyIdentity).toBe(false);
     expect(result.current.canAccessDashboard).toBe(false);
     expect(result.current.canViewOrganization).toBe(false);
     expect(result.current.canManageTeam).toBe(false);
@@ -81,6 +83,7 @@ describe("useStaffPermissions", () => {
     expect(result.current.canViewHours).toBe(true);
     expect(result.current.canApproveHours).toBe(true);
     expect(result.current.canViewVolunteers).toBe(true);
+    expect(result.current.canVerifyIdentity).toBe(false);
     expect(result.current.canAccessDashboard).toBe(true);
     expect(result.current.canViewOrganization).toBe(true);
     expect(result.current.canManageTeam).toBe(true);
@@ -528,5 +531,33 @@ describe("useStaffPermissions", () => {
       const { result: chapterLeadResult } = renderHook(() => useStaffPermissions());
       expect(chapterLeadResult.current.canManageRoles).toBe(false);
     });
+  });
+
+  it("grants identity review only from the can_verify_identity claim", () => {
+    vi.mocked(appShell.useIsOrgAdminOrAbove).mockReturnValue(true);
+    vi.mocked(appShell.useStaffClaims).mockReturnValue(mockClaims({ platformOwner: true }));
+    expect(renderHook(() => useStaffPermissions()).result.current.canVerifyIdentity).toBe(false);
+
+    vi.mocked(appShell.useIsOrgAdminOrAbove).mockReturnValue(false);
+    vi.mocked(appShell.useStaffClaims).mockReturnValue(
+      mockClaims({
+        platformOwner: false,
+        canVerifyIdentity: true,
+        moduleAccess: [],
+      }),
+    );
+    const verifier = renderHook(() => useStaffPermissions()).result.current;
+    expect(verifier.canVerifyIdentity).toBe(true);
+    expect(verifier.canViewVolunteers).toBe(false);
+    expect(verifier.canAccessDashboard).toBe(false);
+
+    vi.mocked(appShell.useStaffClaims).mockReturnValue(
+      mockClaims({
+        canVerifyIdentity: true,
+        impersonating: true,
+        writesBlocked: true,
+      }),
+    );
+    expect(renderHook(() => useStaffPermissions()).result.current.canVerifyIdentity).toBe(false);
   });
 });

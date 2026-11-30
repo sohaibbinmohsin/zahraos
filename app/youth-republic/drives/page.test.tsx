@@ -30,6 +30,7 @@ const allPerms: StaffPermissions = {
   canViewHours: true,
   canApproveHours: true,
   canViewVolunteers: true,
+  canVerifyIdentity: false,
   canViewOrganization: true,
   canManageTeam: true,
   canManageOrgProfile: true,
