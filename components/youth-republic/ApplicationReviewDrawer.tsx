@@ -17,6 +17,7 @@ function identityClearance(
     idDocType === "passport" ? "Passport" :
     "CNIC";
   if (status === "active") return { label: `${doc} Verified`, badge: "badge-pos" };
+  if (status === "rejected") return { label: `${doc} Rejected`, badge: "badge-neg" };
   if (status === "inactive") return { label: `${doc} Inactive`, badge: "badge-neu" };
   return { label: `${doc} Not Verified`, badge: "badge-pend" };
 }

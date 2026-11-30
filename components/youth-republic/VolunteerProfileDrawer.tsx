@@ -68,8 +68,8 @@ export function VolunteerProfileDrawer({
                   {detail.email} · {detail.phone}
                 </div>
               </div>
-              <span className={`badge ${detail.status === "active" ? "badge-pos" : "badge-neu"}`}>
-                {detail.status}
+              <span className={`badge ${detail.status === "active" ? "badge-pos" : detail.status === "rejected" ? "badge-neg" : "badge-neu"}`}>
+                {detail.status === "rejected" ? "Rejected" : detail.status}
               </span>
             </div>
           </div>

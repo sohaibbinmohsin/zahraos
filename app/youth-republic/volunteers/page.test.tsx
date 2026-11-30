@@ -94,6 +94,21 @@ describe("YouthRepublicVolunteersPage", () => {
     expect(link).toHaveAttribute("href", "/youth-republic/volunteers/vol-1");
   });
 
+  it("labels a rejected volunteer without treating them as active", async () => {
+    vi.mocked(youthRepublicFunctions.listVolunteers).mockResolvedValue({
+      volunteers: [{
+        id: "vol-1", volunteerCode: "YR-2026-00001", fullName: "Aisha Khan", email: "aisha@example.com",
+        phone: "0300-1111111", city: "Lahore", province: "Punjab", institution: "LUMS", status: "rejected",
+      }],
+      total: 1,
+    });
+
+    renderWithSwr(<YouthRepublicVolunteersPage />);
+
+    expect(await screen.findByText("Rejected")).toBeInTheDocument();
+    expect(screen.queryByText("pending_verification")).not.toBeInTheDocument();
+  });
+
   it("renders AccessDeniedGate when user lacks volunteer viewing permissions", () => {
     vi.mocked(useStaffPermissions).mockReturnValue({ ...allPerms, canViewVolunteers: false });
     renderWithSwr(<YouthRepublicVolunteersPage />);

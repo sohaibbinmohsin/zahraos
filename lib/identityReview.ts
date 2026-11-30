@@ -2,10 +2,18 @@
  * Helpers for the identity verification queue.
  *
  * Document numbers and signed URLs must never be written to logs or to the
- * audit reason. verify-volunteer stores the rejection reason in
- * admin_action_log, so a reason that contains a CNIC is refused here before
- * it is sent.
+ * audit reason. verify-volunteer stores the reason on the volunteer
+ * (identity_rejection_reason, shown to them) and in admin_action_log, so a
+ * reason that contains a CNIC is refused here before it is sent.
  */
+
+/** Copy after verify-volunteer reject. Never claims the file was removed when cleanup failed. */
+export function rejectionOutcomeCopy(name: string, identityDocumentRemoved: boolean): string {
+  const marked =
+    `${name} was marked rejected. They have been shown the reason and will return to this queue after uploading a new document.`;
+  if (identityDocumentRemoved) return marked;
+  return `${marked} The stored file could not be deleted. Reject again to retry that cleanup.`;
+}
 
 const DOCUMENT_NUMBER = /(?<!\d)\d{5}-\d{7}-\d(?!\d)|(?<!\d)\d{13}(?!\d)/;
 

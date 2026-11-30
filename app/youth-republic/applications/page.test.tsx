@@ -259,6 +259,25 @@ describe("YouthRepublicApplicationsPage", () => {
       expect(await screen.findByText("CNIC Verified")).toBeInTheDocument();
     });
 
+    it("shows CNIC Rejected when the volunteer's identity status is rejected", async () => {
+      vi.mocked(youthRepublicFunctions.listApplications).mockResolvedValue({
+        applications: [{
+          id: "app-1", volunteerId: "vol-1", volunteerName: "Aisha Khan", opportunityId: "opp-1",
+          opportunityName: "Beach Cleanup", status: "submitted", appliedAt: "2026-01-01T00:00:00Z",
+          applicantName: "Aisha Khan", applicantEmail: "aisha@example.com", applicantPhone: "0300-1234567",
+          volunteerStatus: "rejected", idDocType: "cnic",
+          answers: {}, formSnapshot: null, attachmentIdsByField: {},
+        }],
+        total: 1,
+      });
+      const user = userEvent.setup();
+      renderWithSwr(<YouthRepublicApplicationsPage />);
+      expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Review Answers" }));
+      expect(await screen.findByText("CNIC Rejected")).toBeInTheDocument();
+      expect(screen.queryByText("CNIC Not Verified")).not.toBeInTheDocument();
+    });
+
     it("renders volunteerCode and filters applications by volunteerCode search", async () => {
       vi.mocked(youthRepublicFunctions.listApplications).mockResolvedValue({
         applications: [

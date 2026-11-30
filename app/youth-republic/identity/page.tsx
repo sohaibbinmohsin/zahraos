@@ -19,6 +19,7 @@ import {
   identityDocumentTypeLabel,
   publicErrorMessage,
   reasonForAudit,
+  rejectionOutcomeCopy,
 } from "@/lib/identityReview";
 
 const PAGE_SIZE = 25;
@@ -55,6 +56,7 @@ export default function IdentityVerificationPage() {
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [confirmingApprove, setConfirmingApprove] = useState(false);
   const [busy, setBusy] = useState<"verify" | "reject" | null>(null);
+  const [cleanupRetry, setCleanupRetry] = useState<string | null>(null);
   const [previewGeneration, setPreviewGeneration] = useState(0);
   const requestRef = useRef(0);
 
@@ -101,6 +103,7 @@ export default function IdentityVerificationPage() {
     setReasonError(null);
     setConfirmingApprove(false);
     setBusy(null);
+    setCleanupRetry(null);
   }, []);
 
   const loadDocument = useCallback(
@@ -131,6 +134,7 @@ export default function IdentityVerificationPage() {
     setReason("");
     setReasonError(null);
     setConfirmingApprove(false);
+    setCleanupRetry(null);
     setPreviewReady(false);
     setSignedUrl(null);
     if (volunteer.idDocAttachmentId) void loadDocument(volunteer);
@@ -154,16 +158,24 @@ export default function IdentityVerificationPage() {
     }
     setBusy(decision);
     try {
-      await verifyVolunteer(
+      const result = await verifyVolunteer(
         decision === "reject"
           ? { volunteerId: review.id, decision, reason: auditReason }
           : { volunteerId: review.id, decision },
         staffToken,
       );
+      if (decision === "reject" && result.identityDocumentRemoved === false) {
+        const message = rejectionOutcomeCopy(review.fullName, false);
+        setCleanupRetry(message);
+        setBusy(null);
+        showToast(message, "error");
+        await mutate();
+        return;
+      }
       showToast(
         decision === "verify"
           ? `${review.fullName} is now active.`
-          : "Document removed. The volunteer stays pending so they can upload a corrected one.",
+          : rejectionOutcomeCopy(review.fullName, true),
       );
       closeReview();
       await mutate();
@@ -215,7 +227,8 @@ export default function IdentityVerificationPage() {
             <h1 className="page-title">Identity verification</h1>
             <p className="text-sm text-[var(--ink-2)] mt-1 max-w-2xl">
               Volunteers waiting for identity verification. Approving marks them active. Rejecting
-              removes the submitted document and leaves them pending so they can upload a corrected one.
+              marks them rejected, shows them the reason, and they return to this queue after
+              uploading a new document.
             </p>
           </div>
           <div className="page-toolbar">
@@ -448,9 +461,15 @@ export default function IdentityVerificationPage() {
                         }}
                       />
                       <p id="identity-reject-hint" className="text-xs text-[var(--ink-2)] mt-1">
-                        Required to reject. The volunteer stays pending and this document is deleted so
-                        they can upload a corrected one. Do not include the document number.
+                        Required to reject. The volunteer is marked rejected and shown this reason.
+                        They return to this queue after uploading a new document. Do not include the
+                        document number.
                       </p>
+                      {cleanupRetry && (
+                        <p className="text-xs text-[var(--st-neg-fg)] mt-1" role="alert">
+                          {cleanupRetry}
+                        </p>
+                      )}
                       {reasonError && (
                         <p className="text-xs text-[var(--st-neg-fg)] mt-1" role="alert">
                           {reasonError}
@@ -461,7 +480,7 @@ export default function IdentityVerificationPage() {
                 </div>
               ) : (
                 <p className="text-sm text-[var(--ink-2)]">
-                  No identity document is on file. The volunteer stays pending until they upload one.
+                  No identity document is on file. They stay in this queue until they upload one.
                 </p>
               )}
             </div>

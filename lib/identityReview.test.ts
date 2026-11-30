@@ -5,6 +5,7 @@ import {
   kindFromUrl,
   publicErrorMessage,
   reasonForAudit,
+  rejectionOutcomeCopy,
   sniffIdentityDocument,
 } from "./identityReview";
 
@@ -17,6 +18,22 @@ describe("reasonForAudit", () => {
       reason: "contains_document_number",
     });
     expect(reasonForAudit("  Photo is blurry  ")).toEqual({ ok: true, reason: "Photo is blurry" });
+  });
+});
+
+describe("rejectionOutcomeCopy", () => {
+  it("says the volunteer was marked rejected, and does not claim the file was removed when cleanup failed", () => {
+    const removed = rejectionOutcomeCopy("Aisha Khan", true);
+    expect(removed).toMatch(/Aisha Khan was marked rejected/);
+    expect(removed).toMatch(/shown the reason/);
+    expect(removed).toMatch(/return to this queue after uploading a new document/);
+    expect(removed).not.toMatch(/removed|deleted|pending/i);
+
+    const kept = rejectionOutcomeCopy("Aisha Khan", false);
+    expect(kept.startsWith(removed)).toBe(true);
+    expect(kept).toMatch(/could not be deleted/);
+    expect(kept).toMatch(/Reject again/);
+    expect(kept).not.toMatch(/document was removed|was removed/i);
   });
 });
 

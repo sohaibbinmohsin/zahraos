@@ -5,6 +5,7 @@ import { renderWithSwr } from "@/tests/renderWithSwr";
 import * as youthRepublicFunctions from "@/lib/youthRepublicFunctions";
 import * as shell from "@/components/shell/AppShell";
 import { useStaffPermissions, type StaffPermissions } from "@/components/shell/useStaffPermissions";
+import { ToastProvider } from "@/components/shell/ToastContext";
 import IdentityVerificationPage from "./page";
 import type { PendingVolunteer } from "@/lib/youthRepublicFunctions";
 
@@ -100,7 +101,8 @@ describe("IdentityVerificationPage", () => {
     expect(screen.getByText("CNIC")).toBeInTheDocument();
     expect(screen.getByText("On file")).toBeInTheDocument();
     expect(screen.getByText("1 Aug 2026")).toBeInTheDocument();
-    expect(screen.getByText(/leaves them pending/i)).toBeInTheDocument();
+    expect(screen.getByText(/marks them rejected/i)).toBeInTheDocument();
+    expect(screen.getByText(/return to this queue after/i)).toBeInTheDocument();
     expect(screen.queryByText(DOCUMENT_NUMBER)).not.toBeInTheDocument();
     expect(screen.queryByText("Rejected")).not.toBeInTheDocument();
     expect(youthRepublicFunctions.listPendingVolunteers).toHaveBeenCalledWith(
@@ -142,18 +144,22 @@ describe("IdentityVerificationPage", () => {
     expect(JSON.stringify(payload)).not.toContain(DOCUMENT_NUMBER);
   });
 
-  it("requires a reason to reject, keeps the volunteer pending, and drops the document", async () => {
+  it("requires a reason to reject, then drops the volunteer from the pending queue", async () => {
     let rejected = false;
     vi.mocked(youthRepublicFunctions.listPendingVolunteers).mockImplementation(async () => ({
-      volunteers: [rejected ? { ...volunteer, idDocAttachmentId: null } : volunteer],
-      total: 1,
+      volunteers: rejected ? [] : [volunteer],
+      total: rejected ? 0 : 1,
     }));
     vi.mocked(youthRepublicFunctions.verifyVolunteer).mockImplementation(async () => {
       rejected = true;
-      return { status: "pending_verification" };
+      return { status: "rejected", identityDocumentRemoved: true };
     });
     const user = userEvent.setup();
-    renderWithSwr(<IdentityVerificationPage />);
+    renderWithSwr(
+      <ToastProvider>
+        <IdentityVerificationPage />
+      </ToastProvider>,
+    );
 
     await user.click(await screen.findByRole("button", { name: "Review" }));
     const reject = await screen.findByRole("button", { name: "Reject" });
@@ -178,9 +184,49 @@ describe("IdentityVerificationPage", () => {
     expect(payload).not.toHaveProperty("status");
     expect(JSON.stringify(payload)).not.toContain(DOCUMENT_NUMBER);
 
-    expect(await screen.findByText("Awaiting document")).toBeInTheDocument();
-    expect(screen.queryByText("Rejected")).not.toBeInTheDocument();
+    const toast = await screen.findByText(/Aisha Khan was marked rejected/i);
+    expect(toast).toHaveTextContent(/shown the reason/);
+    expect(toast).toHaveTextContent(/return to this queue after uploading a new document/);
+    expect(toast).not.toHaveTextContent(/document was removed|was removed/i);
+    expect(await screen.findByText(/No volunteers are waiting/i)).toBeInTheDocument();
+    expect(screen.queryByText("YR-2026-000001")).not.toBeInTheDocument();
     expect(screen.queryByText("pending_verification")).not.toBeInTheDocument();
+    expect(youthRepublicFunctions.listPendingVolunteers).toHaveBeenLastCalledWith(
+      { limit: 25, offset: 0, search: undefined },
+      "staff-jwt",
+    );
+  });
+
+  it("keeps reject available when the document could not be deleted", async () => {
+    vi.mocked(youthRepublicFunctions.verifyVolunteer).mockResolvedValue({
+      status: "rejected",
+      identityDocumentRemoved: false,
+    });
+    const user = userEvent.setup();
+    renderWithSwr(
+      <ToastProvider>
+        <IdentityVerificationPage />
+      </ToastProvider>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Review" }));
+    await user.type(screen.getByLabelText("Reason for rejection"), "Photo is blurry");
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+
+    const notices = await screen.findAllByText(/could not be deleted/i);
+    expect(notices.length).toBeGreaterThan(0);
+    for (const notice of notices) {
+      expect(notice).toHaveTextContent(/Reject again/i);
+      expect(notice).not.toHaveTextContent(/document was removed|was removed/i);
+    }
+    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(youthRepublicFunctions.verifyVolunteer).toHaveBeenCalledTimes(2));
+    expect(youthRepublicFunctions.verifyVolunteer).toHaveBeenLastCalledWith(
+      { volunteerId: "vol-1", decision: "reject", reason: "Photo is blurry" },
+      "staff-jwt",
+    );
   });
 
   it("does not fetch a document or offer a decision when nothing is on file", async () => {

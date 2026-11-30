@@ -159,8 +159,12 @@ describe("youthRepublicFunctions", () => {
     expect(url).toBe(`${YOUTH_REPUBLIC_FUNCTIONS_URL}/verify-volunteer`);
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({ volunteerId: "vol-1", decision: "verify" });
 
-    mockOk({ status: "pending_verification" });
-    await verifyVolunteer({ volunteerId: "vol-1", decision: "reject", reason: "blurry scan" }, STAFF_TOKEN);
+    mockOk({ status: "rejected", identityDocumentRemoved: true });
+    const rejected = await verifyVolunteer(
+      { volunteerId: "vol-1", decision: "reject", reason: "blurry scan" },
+      STAFF_TOKEN,
+    );
+    expect(rejected).toEqual({ status: "rejected", identityDocumentRemoved: true });
     expect(JSON.parse((vi.mocked(fetch).mock.calls[1][1] as RequestInit).body as string)).toEqual({
       volunteerId: "vol-1",
       decision: "reject",

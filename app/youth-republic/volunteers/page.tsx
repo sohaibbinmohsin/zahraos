@@ -141,8 +141,8 @@ export default function YouthRepublicVolunteersPage() {
                       <span className="text-[var(--ink-2)]">{v.city}, {v.province}</span>
                     </td>
                     <td>
-                      <span className={`badge ${v.status === "active" ? "badge-pos" : "badge-neu"}`}>
-                        {v.status}
+                      <span className={`badge ${v.status === "active" ? "badge-pos" : v.status === "rejected" ? "badge-neg" : "badge-neu"}`}>
+                        {v.status === "rejected" ? "Rejected" : v.status}
                       </span>
                     </td>
                     <td style={{ textAlign: "right" }}>
