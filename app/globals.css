@@ -816,6 +816,40 @@ h1, h2, h3, h4, h5, h6 {
   overflow-x: clip;
 }
 
+/* Platform-owner view-as. Fixed so it stays on every signed-in page. */
+.impersonation-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 300;
+  min-height: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  padding: 0.35rem 1rem;
+  background: var(--st-neg-fg);
+  color: #fff;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: center;
+}
+.impersonation-banner p { margin: 0; }
+.impersonation-banner button {
+  background: #fff;
+  color: var(--st-neg-fg);
+  border: 0;
+  border-radius: 999px;
+  padding: 0.15rem 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.impersonation-banner button:disabled { opacity: 0.7; cursor: progress; }
+.impersonation-banner-error { font-weight: 500; font-size: var(--text-xs); }
+.app-shell.is-impersonating { padding-top: 40px; }
+
 /* Admin Global Header */
 .admin-header {
   background: #FFF;

@@ -1,4 +1,5 @@
 import type { FormDefinition } from "./forms";
+import { youthRepublicCallBlocked } from "./impersonationPolicy";
 
 // Most Youth Republic reads finish well under 8s. decide-application is
 // slower: Select writes participation, refreshes the volunteer index, and
@@ -44,6 +45,9 @@ async function callYouthRepublicFunction<TResponse>(
   staffToken: string,
   timeoutMs: number = timeoutMsFor(name),
 ): Promise<TResponse> {
+  if (youthRepublicCallBlocked(name, staffToken)) {
+    throw new Error("writes_blocked");
+  }
   const baseUrl = process.env.NEXT_PUBLIC_YOUTH_REPUBLIC_FUNCTIONS_URL;
   if (!baseUrl) {
     throw new Error("NEXT_PUBLIC_YOUTH_REPUBLIC_FUNCTIONS_URL is not set");
@@ -75,6 +79,9 @@ async function callYouthRepublicFunction<TResponse>(
 }
 
 async function callYouthRepublicFunctionForCsv(name: string, body: unknown, staffToken: string): Promise<string> {
+  if (youthRepublicCallBlocked(name, staffToken)) {
+    throw new Error("writes_blocked");
+  }
   const baseUrl = process.env.NEXT_PUBLIC_YOUTH_REPUBLIC_FUNCTIONS_URL;
   if (!baseUrl) {
     throw new Error("NEXT_PUBLIC_YOUTH_REPUBLIC_FUNCTIONS_URL is not set");

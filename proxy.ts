@@ -1,8 +1,17 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { computeMiddlewareRedirect } from "./lib/middlewareRedirect";
+import { IMPERSONATION_COOKIE, impersonationRequestBlocksWrite } from "./lib/impersonationPolicy";
 
 export async function proxy(request: NextRequest) {
+  if (impersonationRequestBlocksWrite(
+    request.method,
+    request.nextUrl.pathname,
+    request.cookies.get(IMPERSONATION_COOKIE)?.value,
+  )) {
+    return NextResponse.json({ error: "writes_blocked" }, { status: 403 });
+  }
+
   if (request.nextUrl.pathname.startsWith("/api/")) {
     return NextResponse.next();
   }

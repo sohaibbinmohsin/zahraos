@@ -1,5 +1,7 @@
 import { getAdminClient } from "../_shared/supabaseAdmin.ts";
 import { verifyPlatformStaffSession } from "../_shared/verifyPlatformStaffSession.ts";
+
+import { rejectImpersonatedWrite } from "../_shared/impersonationGuard.ts";
 import { corsHeaders, corsPreflightResponse } from "../_shared/cors.ts";
 import { updateChapter } from "./handler.ts";
 
@@ -13,6 +15,7 @@ export async function handleRequest(req: Request): Promise<Response> {
       supabase,
       req.headers.get("Authorization"),
     );
+    await rejectImpersonatedWrite(supabase, staffId, req);
     const input = await req.json();
     const result = await updateChapter(supabase, staffId, platformOwner, input);
     return new Response(JSON.stringify(result), {
@@ -24,7 +27,7 @@ export async function handleRequest(req: Request): Promise<Response> {
     const status =
       message === "unauthorized"
         ? 401
-        : message === "forbidden"
+        : message === "forbidden" || message === "writes_blocked"
         ? 403
         : message === "not_found"
         ? 404

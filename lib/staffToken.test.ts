@@ -70,4 +70,28 @@ describe("decodeStaffTokenClaims", () => {
 
     expect(claims.moduleAccess[0].chapterScopes).toEqual({ "opportunities:write": ["c1", "c2"] });
   });
+
+  it("reads the view-as write-block claims", () => {
+    const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+    const payload = btoa(JSON.stringify({
+      actor_type: "impersonation",
+      staff_id: "target-1",
+      platform_owner: false,
+      writes_blocked: true,
+      impersonating: true,
+      impersonator_staff_id: "owner-1",
+      impersonation_id: "log-1",
+      impersonation_expires_at: "2026-11-30T12:30:00.000Z",
+      exp: 1_800_000_000,
+      org_roles: [],
+      module_access: [],
+    }));
+    const claims = decodeStaffTokenClaims(`${header}.${payload}.sig`);
+    expect(claims.impersonating).toBe(true);
+    expect(claims.writesBlocked).toBe(true);
+    expect(claims.impersonatorStaffId).toBe("owner-1");
+    expect(claims.impersonationId).toBe("log-1");
+    expect(claims.staffId).toBe("target-1");
+    expect(claims.platformOwner).toBe(false);
+  });
 });

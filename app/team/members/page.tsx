@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTeamAccess } from "@/components/team/TeamAccessProvider";
 import { useTeamHeader } from "@/components/team/teamHeader";
 import { useTeamDrawers } from "@/components/team/TeamDrawers";
+import { useShellAccessToken, useStaffClaims } from "@/components/shell/AppShell";
 import { MembersTable } from "@/components/team/MembersTable";
+import { ViewAsMemberDialog } from "@/components/team/ViewAsMemberDialog";
+import type { TeamMember } from "@/components/team/TeamAccessProvider";
 import { StatCard } from "@/components/team/StatCard";
 import { StatGridSkeleton, TableSkeleton } from "@/components/ui/skeletons";
 
@@ -16,6 +19,10 @@ export default function TeamMembersPage() {
   const { members, roles, chapters, loading, error } = useTeamAccess();
   const { setAction } = useTeamHeader();
   const { openInvite, openEditMember } = useTeamDrawers();
+  const claims = useStaffClaims();
+  const accessToken = useShellAccessToken();
+  const [viewAsMember, setViewAsMember] = useState<TeamMember | null>(null);
+  const canViewAs = Boolean(claims?.platformOwner && !claims.impersonating);
 
   useEffect(() => {
     setAction({ label: "Add Team Member", onClick: openInvite, variant: "primary" });
@@ -54,7 +61,19 @@ export default function TeamMembersPage() {
         <StatCard accent="green" label="Multi-Role Staff" value={`${stats.multiCount} Members`} sub="Cross-functional chapter assignments" />
         <StatCard accent="red" label="2FA Compliance" value={`${stats.twoFa}%`} sub="Strict security enforcement" />
       </div>
-      <MembersTable members={members} roles={roles} chapters={chapters} onEdit={openEditMember} />
+      <MembersTable
+        members={members}
+        roles={roles}
+        chapters={chapters}
+        onEdit={openEditMember}
+        onViewAs={canViewAs ? setViewAsMember : undefined}
+        currentStaffId={claims?.staffId}
+      />
+      <ViewAsMemberDialog
+        member={viewAsMember}
+        accessToken={accessToken}
+        onClose={() => setViewAsMember(null)}
+      />
     </div>
   );
 }
