@@ -20,6 +20,7 @@ import { LoadingButton } from "@/components/ui/LoadingButton";
 import { CardGridSkeleton } from "@/components/ui/skeletons";
 import { useStaffPermissions } from "@/components/shell/useStaffPermissions";
 import { AccessDeniedGate } from "@/components/shell/AccessDeniedGate";
+import { youthRepublicDriveUrl } from "@/lib/youthRepublicPublicUrl";
 
 type EditTarget = NonNullable<
   React.ComponentProps<typeof CreateOpportunityForm>["initialOpportunity"]
@@ -263,6 +264,20 @@ export default function YouthRepublicDrivesPage() {
     }
   }
 
+  async function copyDriveLink(opportunityId: string) {
+    const url = youthRepublicDriveUrl(opportunityId);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard is unavailable");
+      }
+      await navigator.clipboard.writeText(url);
+      showToast("Drive link copied to clipboard");
+    } catch (err) {
+      console.error(err);
+      showToast("Could not copy the drive link.", "error");
+    }
+  }
+
   async function handlePublish(opp: OpportunitySummary) {
     if (!organizationId || !staffToken) return;
     setPublishingId(opp.id);
@@ -483,6 +498,17 @@ export default function YouthRepublicDrivesPage() {
                     )}
                   </div>
 
+                  {!archived && !isDraft && cap != null && (
+                    <div className="opp-capacity">
+                      <div className="opp-capacity-label">
+                        Capacity: {`${filled} / ${cap}`}
+                      </div>
+                      <div className="opp-capacity-bar" aria-hidden="true">
+                        <div className="opp-capacity-fill" style={{ width: `${percent}%` }} />
+                      </div>
+                    </div>
+                  )}
+
                   <div className="opp-meta-row">
                     <div className="opp-meta-item">
                       <span className="icon-svg">
@@ -508,123 +534,125 @@ export default function YouthRepublicDrivesPage() {
                 </div>
 
                 <div className="opp-footer">
-                  {archived ? (
-                    <div />
-                  ) : isDraft ? (
-                    <div style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--ink-3)" }}>
-                      Not published yet
-                    </div>
-                  ) : cap != null ? (
-                    <div>
-                      <div style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--ink)" }}>
-                        Capacity: {`${filled} / ${cap}`}
-                      </div>
-                      <div style={{ width: "90px", height: "5px", background: "var(--bg-page)", borderRadius: "99px", border: "1px solid var(--line)", marginTop: "3px", overflow: "hidden" }}>
-                        <div style={{ width: `${percent}%`, height: "100%", background: "var(--brand)" }} />
-                      </div>
-                    </div>
-                  ) : (
-                    <div />
+                  {!archived && isDraft && (
+                    <div className="opp-draft-note">Not published yet</div>
                   )}
 
-                  {archived ? (
-                    perms.hasChapterPermission("opportunities:write", opp.chapterId) ? (
-                      <div style={{ display: "inline-flex", gap: ".35rem", alignItems: "center" }}>
-                        <LoadingButton
-                          className="btn btn-secondary btn-xs"
-                          disabled={busy?.id === opp.id}
-                          loading={busy?.id === opp.id && busy.action === "archive"}
-                          loadingText="Restoring…"
-                          onClick={() => toggleDeactivated(opp)}
-                        >
-                          Restore
-                        </LoadingButton>
-                        <LoadingButton
-                          className="btn btn-danger btn-xs"
-                          disabled={busy?.id === opp.id}
-                          loading={busy?.id === opp.id && busy.action === "delete"}
-                          loadingText="Deleting…"
-                          onClick={() => handleDeleteOpportunity(opp)}
-                        >
-                          Delete
-                        </LoadingButton>
-                      </div>
-                    ) : (
-                      <div />
-                    )
-                  ) : (
-                    <div style={{ display: "inline-flex", gap: ".35rem", alignItems: "center" }}>
-                      {perms.hasChapterPermission("opportunities:write", opp.chapterId) && (
-                        <LoadingButton
-                          className="btn btn-secondary btn-xs"
-                          disabled={openingEditorId !== null}
-                          loading={openingEditorId === opp.id}
-                          loadingText="Opening…"
-                          onClick={() => openEditor(opp.id)}
-                        >
-                          <span className="icon-svg">
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                              <path d="M12 20h9" />
-                              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-                            </svg>
-                          </span>
-                          <span>Edit</span>
-                        </LoadingButton>
-                      )}
-
-                      {isDraft ? (
-                        perms.canPublishDrives && (
+                  <div className="opp-card-actions">
+                    {archived ? (
+                      perms.hasChapterPermission("opportunities:write", opp.chapterId) && (
+                        <>
                           <LoadingButton
-                            className="btn btn-dark btn-xs"
-                            disabled={publishingId !== null || openingEditorId !== null}
-                            loading={publishingId === opp.id}
-                            loadingText="Publishing…"
-                            onClick={() => handlePublish(opp)}
+                            className="btn btn-secondary btn-xs"
+                            disabled={busy?.id === opp.id}
+                            loading={busy?.id === opp.id && busy.action === "archive"}
+                            loadingText="Restoring…"
+                            onClick={() => toggleDeactivated(opp)}
                           >
-                            <span className="icon-svg">
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <path d="M22 2 11 13" />
-                                <path d="M22 2 15 22l-4-9-9-4 20-7z" />
-                              </svg>
-                            </span>
-                            <span>Publish drive</span>
+                            Restore
                           </LoadingButton>
-                        )
-                      ) : opp.computedStatus === "completed" ? (
-                        (perms.canCreateDrives || perms.canManageTeam) && (
-                          <button
-                            type="button"
-                            className="btn btn-dark btn-xs"
-                            onClick={() => setStatsTarget(opp)}
+                          <LoadingButton
+                            className="btn btn-danger btn-xs"
+                            disabled={busy?.id === opp.id}
+                            loading={busy?.id === opp.id && busy.action === "delete"}
+                            loadingText="Deleting…"
+                            onClick={() => handleDeleteOpportunity(opp)}
+                          >
+                            Delete
+                          </LoadingButton>
+                        </>
+                      )
+                    ) : (
+                      <>
+                        {perms.hasChapterPermission("opportunities:write", opp.chapterId) && (
+                          <LoadingButton
+                            className="btn btn-secondary btn-xs"
+                            disabled={openingEditorId !== null}
+                            loading={openingEditorId === opp.id}
+                            loadingText="Opening…"
+                            onClick={() => openEditor(opp.id)}
                           >
                             <span className="icon-svg">
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <path d="M12 20V10" />
-                                <path d="M18 20V4" />
-                                <path d="M6 20v-4" />
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
                               </svg>
                             </span>
-                            <span>Impact & Stats</span>
-                          </button>
-                        )
-                      ) : (
-                        perms.canViewApplications && (
-                          <Link
-                            href={`/youth-republic/applications?opportunityId=${opp.id}`}
-                            className="btn btn-dark btn-xs"
-                          >
-                            <span className="icon-svg">
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                                <circle cx="12" cy="12" r="3" />
-                              </svg>
-                            </span>
-                            <span>View Applicants</span>
-                          </Link>
-                        )
-                      )}
-                    </div>
-                  )}
+                            <span>Edit</span>
+                          </LoadingButton>
+                        )}
+
+                        {isDraft ? (
+                          perms.canPublishDrives && (
+                            <LoadingButton
+                              className="btn btn-dark btn-xs"
+                              disabled={publishingId !== null || openingEditorId !== null}
+                              loading={publishingId === opp.id}
+                              loadingText="Publishing…"
+                              onClick={() => handlePublish(opp)}
+                            >
+                              <span className="icon-svg">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                  <path d="M22 2 11 13" />
+                                  <path d="M22 2 15 22l-4-9-9-4 20-7z" />
+                                </svg>
+                              </span>
+                              <span>Publish drive</span>
+                            </LoadingButton>
+                          )
+                        ) : opp.computedStatus === "completed" ? (
+                          (perms.canCreateDrives || perms.canManageTeam) && (
+                            <button
+                              type="button"
+                              className="btn btn-dark btn-xs"
+                              onClick={() => setStatsTarget(opp)}
+                            >
+                              <span className="icon-svg">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                  <path d="M12 20V10" />
+                                  <path d="M18 20V4" />
+                                  <path d="M6 20v-4" />
+                                </svg>
+                              </span>
+                              <span>Impact & Stats</span>
+                            </button>
+                          )
+                        ) : (
+                          perms.canViewApplications && (
+                            <Link
+                              href={`/youth-republic/applications?opportunityId=${opp.id}`}
+                              className="btn btn-dark btn-xs"
+                            >
+                              <span className="icon-svg">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                                  <circle cx="12" cy="12" r="3" />
+                                </svg>
+                              </span>
+                              <span>View Applicants</span>
+                            </Link>
+                          )
+                        )}
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      onClick={() => void copyDriveLink(opp.id)}
+                    >
+                      <span className="icon-svg">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                          <circle cx="18" cy="5" r="3" />
+                          <circle cx="6" cy="12" r="3" />
+                          <circle cx="18" cy="19" r="3" />
+                          <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                          <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                        </svg>
+                      </span>
+                      <span>Share</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );

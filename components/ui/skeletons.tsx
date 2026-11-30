@@ -133,13 +133,11 @@ export function CardGridSkeleton({
                 <Skeleton w={54} h={18} style={{ borderRadius: 999 }} />
               </div>
               <Skeleton w="80%" h={18} />
-              <Skeleton w="55%" h={12} />
-              <Skeleton w="100%" h={11} />
+              <Skeleton w={90} h={12} />
               <Skeleton w="70%" h={11} />
             </div>
             <div className="opp-footer">
-              <Skeleton w={90} h={12} />
-              <Skeleton w={110} h={26} style={{ borderRadius: 4 }} />
+              <Skeleton w={110} h={26} style={{ borderRadius: 4, marginLeft: "auto" }} />
             </div>
           </div>
         ))}

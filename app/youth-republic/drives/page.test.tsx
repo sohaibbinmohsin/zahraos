@@ -1,8 +1,12 @@
-import { screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { SWRConfig } from "swr";
 import { renderWithSwr } from "@/tests/renderWithSwr";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import YouthRepublicOpportunitiesPage from "./page";
+import { ToastProvider } from "@/components/shell/ToastContext";
 import { getBrowserSupabaseClient } from "@/lib/supabase/browserClient";
 import { fetchStaffToken } from "@/lib/staffToken";
 import * as youthRepublicFunctions from "@/lib/youthRepublicFunctions";
@@ -40,6 +44,16 @@ const allPerms: StaffPermissions = {
   scopedChapterIds: null,
   hasChapterPermission: () => true,
 };
+
+function renderDrives() {
+  return render(
+    <ToastProvider>
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <YouthRepublicOpportunitiesPage />
+      </SWRConfig>
+    </ToastProvider>,
+  );
+}
 
 describe("YouthRepublicOpportunitiesPage", () => {
   beforeEach(() => {
@@ -357,6 +371,8 @@ describe("YouthRepublicOpportunitiesPage", () => {
 
     // Capacity is null, so capacity row and fill bar should NOT be shown
     expect(screen.queryByText(/Capacity:/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Tree Plantation Drive").closest(".opp-card")?.querySelector(".opp-capacity")).toBeNull();
+    expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
 
     // Completed drive should have Impact & Stats button instead of View Applicants
     expect(screen.queryByRole("link", { name: /View Applicants/i })).not.toBeInTheDocument();
@@ -369,13 +385,35 @@ describe("YouthRepublicOpportunitiesPage", () => {
     expect(screen.getByDisplayValue("PKR 50,000")).toBeInTheDocument();
   });
 
-  it("shows capacity, edit and view applicants in footer, without archive button for active cards", async () => {
+  it("shows capacity under the title, and edit, share, and view applicants in the footer", async () => {
     renderWithSwr(<YouthRepublicOpportunitiesPage />);
-    await screen.findByText("Beach Cleanup");
-    expect(screen.getByText("Capacity: 3 / 20")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Edit/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /View Applicants/i })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+    const card = (await screen.findByText("Beach Cleanup")).closest(".opp-card") as HTMLElement;
+    const title = within(card).getByText("Beach Cleanup");
+    const capacity = within(card).getByText("Capacity: 3 / 20");
+    const location = within(card).getByText("Karachi");
+    expect(title.compareDocumentPosition(capacity) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(capacity.compareDocumentPosition(location) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(capacity.closest(".opp-capacity")).toBeTruthy();
+    expect((card.querySelector(".opp-capacity-fill") as HTMLElement).style.width).toBe("15%");
+
+    const footer = card.querySelector(".opp-footer") as HTMLElement;
+    expect(footer.contains(capacity)).toBe(false);
+    expect(within(footer).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(footer).getByRole("button", { name: "Share" })).toBeInTheDocument();
+    expect(within(footer).getByRole("link", { name: /View Applicants/i })).toBeInTheDocument();
+    expect(within(footer).queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+  });
+
+  it("does not reserve an empty band under the drive title", () => {
+    const css = readFileSync(path.join(process.cwd(), "app/globals.css"), "utf8");
+    const card = css.match(/\.opp-card \{[^}]+\}/)?.[0] ?? "";
+    const meta = css.match(/\.opp-meta-row \{[^}]+\}/)?.[0] ?? "";
+    const grid = css.match(/\.opp-grid \{[^}]+\}/)?.[0] ?? "";
+    expect(card).toMatch(/height:\s*auto/);
+    expect(card).not.toMatch(/264px/);
+    expect(card).toMatch(/justify-content:\s*flex-start/);
+    expect(meta).not.toMatch(/margin-top:\s*auto/);
+    expect(grid).toMatch(/align-items:\s*start/);
   });
 
   it("shows only restore and delete buttons when an opportunity is archived", async () => {
@@ -411,6 +449,7 @@ describe("YouthRepublicOpportunitiesPage", () => {
     expect(screen.queryByRole("link", { name: /View Applicants/i })).not.toBeInTheDocument();
     // Capacity is hidden on archived cards.
     expect(screen.queryByText(/Capacity:/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
   });
 
   it("shows a Draft pill and a Publish drive button instead of View Applicants for draft drives", async () => {
@@ -670,6 +709,105 @@ describe("YouthRepublicOpportunitiesPage", () => {
 
       await screen.findByText("Beach Cleanup");
       expect(screen.queryByRole("link", { name: /View Applicants/i })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
+    });
+  });
+
+  describe("share drive link", () => {
+    beforeEach(() => {
+      vi.stubEnv("NEXT_PUBLIC_YOUTH_REPUBLIC_URL", "");
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("copies the public /opportunities/:id link and shows a success toast", async () => {
+      const user = userEvent.setup();
+      renderDrives();
+      await screen.findByText("Beach Cleanup");
+
+      await user.click(screen.getByRole("button", { name: "Share" }));
+
+      expect(await navigator.clipboard.readText()).toBe(
+        "https://youthrepublic.themohsinproject.org/opportunities/opp-1",
+      );
+      expect(await screen.findByText("Drive link copied to clipboard")).toBeInTheDocument();
+    });
+
+    it("uses NEXT_PUBLIC_YOUTH_REPUBLIC_URL for the copied link", async () => {
+      vi.stubEnv("NEXT_PUBLIC_YOUTH_REPUBLIC_URL", "https://yr.example.com/");
+      vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+        opportunities: [
+          {
+            id: "opp-a",
+            name: "Alpha Drive",
+            orgName: "Green Org",
+            orgLogoUrl: null,
+            type: "community",
+            city: "Lahore",
+            online: false,
+            computedStatus: "open",
+            description: "A",
+            capacity: 8,
+            filledCount: 0,
+            applicationDeadline: null,
+            activityStartAt: null,
+            activityEndAt: null,
+            deactivatedAt: null,
+          },
+          {
+            id: "opp-b",
+            name: "Beta Drive",
+            orgName: "Green Org",
+            orgLogoUrl: null,
+            type: "health",
+            city: "Karachi",
+            online: false,
+            computedStatus: "open",
+            description: "B",
+            capacity: null,
+            filledCount: 0,
+            applicationDeadline: null,
+            activityStartAt: null,
+            activityEndAt: null,
+            deactivatedAt: null,
+          },
+        ],
+        total: 2,
+        facets: { cities: [], orgs: [] },
+      });
+
+      const user = userEvent.setup();
+      renderDrives();
+      const beta = (await screen.findByText("Beta Drive")).closest(".opp-card") as HTMLElement;
+      await user.click(within(beta).getByRole("button", { name: "Share" }));
+
+      expect(await navigator.clipboard.readText()).toBe("https://yr.example.com/opportunities/opp-b");
+      expect(await screen.findByText("Drive link copied to clipboard")).toBeInTheDocument();
+    });
+
+    it("shows an error toast when copying fails", async () => {
+      const user = userEvent.setup();
+      vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+      renderDrives();
+      await screen.findByText("Beach Cleanup");
+
+      await user.click(screen.getByRole("button", { name: "Share" }));
+
+      expect(await screen.findByText("Could not copy the drive link.")).toBeInTheDocument();
+      expect(screen.queryByText("Drive link copied to clipboard")).not.toBeInTheDocument();
+    });
+
+    it("shows an error toast when the clipboard API is missing", async () => {
+      const user = userEvent.setup();
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      renderDrives();
+      await screen.findByText("Beach Cleanup");
+
+      await user.click(screen.getByRole("button", { name: "Share" }));
+
+      expect(await screen.findByText("Could not copy the drive link.")).toBeInTheDocument();
     });
   });
 });
