@@ -441,7 +441,9 @@ export default function YouthRepublicDrivesPage() {
             const archived = Boolean(opp.deactivatedAt);
             const isDraft = opp.computedStatus === "draft";
             const { pill, running } = cardStatus(opp, archived);
-            const shareButton = (
+            // The public /opportunities/:id page 404s drafts and deactivated
+            // drives, so those cards have nothing to share.
+            const shareButton = !archived && !isDraft ? (
               <button
                 type="button"
                 className="btn btn-secondary btn-xs"
@@ -458,7 +460,7 @@ export default function YouthRepublicDrivesPage() {
                 </span>
                 <span>Share</span>
               </button>
-            );
+            ) : null;
 
             return (
               <div key={opp.id} className="opp-card" style={archived ? { opacity: 0.6 } : undefined}>
@@ -570,7 +572,6 @@ export default function YouthRepublicDrivesPage() {
                             Restore
                           </LoadingButton>
                         )}
-                        {shareButton}
                         {perms.hasChapterPermission("opportunities:write", opp.chapterId) && (
                           <LoadingButton
                             className="btn btn-danger btn-xs"

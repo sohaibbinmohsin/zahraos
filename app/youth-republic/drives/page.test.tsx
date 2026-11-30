@@ -467,6 +467,23 @@ describe("YouthRepublicOpportunitiesPage", () => {
           deactivatedAt: null,
         },
         {
+          id: "opp-closed",
+          name: "Closed Drive",
+          orgName: "Green Org",
+          orgLogoUrl: null,
+          type: "health",
+          city: "Karachi",
+          online: false,
+          computedStatus: "closed",
+          description: "Closed but still on the public page",
+          capacity: 8,
+          filledCount: 8,
+          applicationDeadline: null,
+          activityStartAt: null,
+          activityEndAt: null,
+          deactivatedAt: null,
+        },
+        {
           id: "opp-archived",
           name: "Archived Drive",
           orgName: "Green Org",
@@ -484,7 +501,7 @@ describe("YouthRepublicOpportunitiesPage", () => {
           deactivatedAt: "2026-01-01T00:00:00Z",
         },
       ],
-      total: 4,
+      total: 5,
       facets: { cities: [], orgs: [] },
     });
 
@@ -492,11 +509,12 @@ describe("YouthRepublicOpportunitiesPage", () => {
     await screen.findByText("Open Drive");
 
     expect(cardActionLabels("Open Drive")).toEqual(["Edit", "Share", "View Applicants"]);
+    expect(cardActionLabels("Closed Drive")).toEqual(["Edit", "Share", "View Applicants"]);
     expect(cardActionLabels("Finished Drive")).toEqual(["Edit", "Share", "Impact & Stats"]);
-    expect(cardActionLabels("Draft Drive")).toEqual(["Edit", "Share", "Publish drive"]);
-    expect(cardActionLabels("Archived Drive")).toEqual(["Restore", "Share", "Delete"]);
+    expect(cardActionLabels("Draft Drive")).toEqual(["Edit", "Publish drive"]);
+    expect(cardActionLabels("Archived Drive")).toEqual(["Restore", "Delete"]);
 
-    for (const name of ["Open Drive", "Finished Drive", "Draft Drive"]) {
+    for (const name of ["Open Drive", "Closed Drive", "Finished Drive", "Draft Drive"]) {
       const actions = screen.getByText(name).closest(".opp-card")!.querySelector(".opp-card-actions")!;
       expect(actions.lastElementChild).toHaveClass("btn-dark");
     }
@@ -547,7 +565,8 @@ describe("YouthRepublicOpportunitiesPage", () => {
     expect(screen.queryByRole("link", { name: /View Applicants/i })).not.toBeInTheDocument();
     // Capacity is hidden on archived cards.
     expect(screen.queryByText(/Capacity:/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
+    expect(cardActionLabels("Archived Project")).toEqual(["Restore", "Delete"]);
   });
 
   it("shows a Draft pill and a Publish drive button instead of View Applicants for draft drives", async () => {
@@ -582,6 +601,8 @@ describe("YouthRepublicOpportunitiesPage", () => {
     expect(screen.getByRole("button", { name: /Publish drive/i })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /View Applicants/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Edit/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
+    expect(cardActionLabels("Unfinished Drive")).toEqual(["Edit", "Publish drive"]);
   });
 
   it("renders Drives Noticeboard heading without uppercase class", async () => {
@@ -812,6 +833,7 @@ describe("YouthRepublicOpportunitiesPage", () => {
       await screen.findByText("Archived Chapter Drive");
       expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
     });
 
     it("hides Impact & Stats when user lacks both canCreateDrives and canManageTeam", async () => {
