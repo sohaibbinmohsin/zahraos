@@ -246,7 +246,7 @@ describe("write block", () => {
       },
     ]);
     expect(access.permissions).toEqual(["opportunities:read"]);
-    expect(access.chapter_scopes?.["opportunities:read"]).toEqual(["lhr", "isb"]);
+    expect(access.chapter_scopes).toEqual({ "opportunities:read": ["lhr", "isb"] });
   });
 
   it("puts the write-block claim on the token without a password", () => {
