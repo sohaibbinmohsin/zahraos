@@ -1722,8 +1722,6 @@ h1, h2, h3, h4, h5, h6 {
   font-weight: 500;
   flex-wrap: wrap;
   flex-shrink: 0;
-  /* Two lines, so a wrapped city or date does not change the card height. */
-  min-height: 2.75rem;
 }
 
 .opp-meta-item {
