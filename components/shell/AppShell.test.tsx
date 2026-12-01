@@ -7,9 +7,10 @@ import { AppShell } from "./AppShell";
 import { getBrowserSupabaseClient } from "@/lib/supabase/browserClient";
 import { fetchStaffToken } from "@/lib/staffToken";
 
-const { routerPush, routerRefresh } = vi.hoisted(() => ({
+const { routerPush, routerRefresh, pathnameRef } = vi.hoisted(() => ({
   routerPush: vi.fn(),
   routerRefresh: vi.fn(),
+  pathnameRef: { current: "" },
 }));
 
 vi.mock("@/lib/supabase/browserClient");
@@ -34,6 +35,7 @@ vi.mock("@/lib/youthRepublicFunctions", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPush, refresh: routerRefresh }),
+  usePathname: () => pathnameRef.current,
 }));
 
 function encodeFakeToken(payload: Record<string, unknown>) {
@@ -119,6 +121,7 @@ describe("AppShell", () => {
     routerPush.mockReset();
     routerRefresh.mockReset();
     assignSpy.mockReset();
+    pathnameRef.current = "";
     Object.defineProperty(window, "location", {
       configurable: true,
       value: { ...window.location, pathname: "/youth-republic/dashboard", assign: assignSpy },
@@ -615,6 +618,7 @@ describe("AppShell", () => {
 
       await waitFor(() => expect(fetchStaffToken).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(screen.getByRole("link", { name: "Organizations" })).toBeInTheDocument());
+      expect(vi.mocked(getBrowserSupabaseClient)().auth.signOut).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -939,5 +943,229 @@ describe("AppShell", () => {
 
     await waitFor(() => expect(screen.getByText("view as")).toBeInTheDocument());
     expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
+  });
+
+  it("remints staff claims from the refreshed session when the window regains focus", async () => {
+    const supabaseClient = mockSupabase({
+      staffRow: { full_name: "Active Person", platform_owner: true },
+      orgTierRows: [],
+      organizations: [],
+    });
+    let phase: "boot" | "focus" = "boot";
+    supabaseClient.auth.getSession.mockImplementation(async () => ({
+      data: { session: { access_token: phase === "focus" ? "refreshed-token" : "platform-token" } },
+    }));
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(supabaseClient as never);
+    vi.mocked(fetchStaffToken).mockImplementation(async (token: string) => {
+      if (phase === "focus" && token !== "refreshed-token") throw new Error("unauthorized");
+      return encodeFakeToken({
+        actor_type: "staff",
+        staff_id: "s1",
+        platform_owner: true,
+        org_roles: [],
+        module_access: [],
+      });
+    });
+
+    render(
+      <AppShell>
+        <p>still working</p>
+      </AppShell>,
+    );
+
+    await waitFor(() => expect(screen.getByText("AP")).toBeInTheDocument());
+    phase = "focus";
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => expect(fetchStaffToken).toHaveBeenCalledWith("refreshed-token"));
+    expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
+    expect(assignSpy).not.toHaveBeenCalled();
+  });
+
+  it("signs out on focus when the refreshed session is still rejected", async () => {
+    const supabaseClient = mockSupabase({
+      staffRow: { full_name: "Revoked Person", platform_owner: false },
+      orgTierRows: [],
+      organizations: [],
+    });
+    let phase: "boot" | "focus" = "boot";
+    supabaseClient.auth.getSession.mockImplementation(async () => ({
+      data: { session: { access_token: phase === "focus" ? "refreshed-token" : "platform-token" } },
+    }));
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(supabaseClient as never);
+    vi.mocked(fetchStaffToken).mockImplementation(async () => {
+      if (phase === "focus") throw new Error("unauthorized");
+      return encodeFakeToken({
+        actor_type: "staff",
+        staff_id: "s1",
+        platform_owner: false,
+        org_roles: [],
+        module_access: [],
+      });
+    });
+
+    render(
+      <AppShell>
+        <p>revoked</p>
+      </AppShell>,
+    );
+
+    await waitFor(() => expect(screen.getByText("RP")).toBeInTheDocument());
+    phase = "focus";
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalled());
+    await waitFor(() => expect(assignSpy).toHaveBeenCalledWith("/login"));
+  });
+
+  it("stays signed in on focus when the session cannot be refreshed yet", async () => {
+    const supabaseClient = mockSupabase({
+      staffRow: { full_name: "Active Person", platform_owner: true },
+      orgTierRows: [],
+      organizations: [],
+    });
+    let phase: "boot" | "focus" = "boot";
+    supabaseClient.auth.getSession.mockImplementation(async () => {
+      if (phase === "focus") return { data: { session: null }, error: { message: "Failed to fetch" } };
+      return { data: { session: { access_token: "platform-token" } } };
+    });
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(supabaseClient as never);
+    vi.mocked(fetchStaffToken).mockResolvedValue(
+      encodeFakeToken({ actor_type: "staff", staff_id: "s1", platform_owner: true, org_roles: [], module_access: [] }),
+    );
+
+    render(
+      <AppShell>
+        <p>still working</p>
+      </AppShell>,
+    );
+
+    await waitFor(() => expect(screen.getByText("AP")).toBeInTheDocument());
+    const mintsBeforeFocus = vi.mocked(fetchStaffToken).mock.calls.length;
+    phase = "focus";
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => expect(supabaseClient.auth.getSession.mock.calls.length).toBeGreaterThan(1));
+    expect(vi.mocked(fetchStaffToken).mock.calls.length).toBe(mintsBeforeFocus);
+    expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
+    expect(assignSpy).not.toHaveBeenCalled();
+  });
+
+  async function renderLiveSession() {
+    const supabaseClient = mockSupabase({
+      staffRow: { full_name: "Owner Person", platform_owner: true },
+      orgTierRows: [],
+      organizations: [],
+    });
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(supabaseClient as never);
+    vi.mocked(fetchStaffToken).mockResolvedValue(
+      encodeFakeToken({ actor_type: "staff", staff_id: "s1", platform_owner: true, org_roles: [], module_access: [] }),
+    );
+    const view = render(
+      <AppShell>
+        <p>page content</p>
+      </AppShell>,
+    );
+    await waitFor(() => expect(screen.getByText("OP")).toBeInTheDocument());
+    return { supabaseClient, ...view };
+  }
+
+  it("signs out after an hour with no pointer, key, or navigation", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { supabaseClient } = await renderLiveSession();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(59 * 60 * 1000);
+      });
+      expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60 * 1000);
+      });
+
+      await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalledTimes(1));
+      expect(assignSpy).toHaveBeenCalledWith("/login");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["pointerdown", "pointermove", "keydown"] as const)(
+    "stays signed in when %s resets the idle hour",
+    async (eventName) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { supabaseClient } = await renderLiveSession();
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+        });
+        window.dispatchEvent(eventName === "keydown" ? new KeyboardEvent("keydown", { key: "a" }) : new Event(eventName));
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+        });
+        expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+        });
+        await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalledTimes(1));
+        expect(assignSpy).toHaveBeenCalledWith("/login");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("does not treat window focus as activity", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { supabaseClient } = await renderLiveSession();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      });
+      window.dispatchEvent(new Event("focus"));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      });
+      await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalledTimes(1));
+      expect(assignSpy).toHaveBeenCalledWith("/login");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stays signed in when in-app navigation resets the idle hour", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { supabaseClient, rerender } = await renderLiveSession();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      });
+      pathnameRef.current = "/youth-republic/drives";
+      rerender(
+        <AppShell>
+          <p>page content</p>
+        </AppShell>,
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      });
+      expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      });
+      await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalledTimes(1));
+      expect(assignSpy).toHaveBeenCalledWith("/login");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

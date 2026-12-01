@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { getBrowserSupabaseClient } from "@/lib/supabase/browserClient";
@@ -28,9 +28,12 @@ import { ChangePasswordModal } from "./ChangePasswordModal";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { ShellContentSkeleton } from "@/components/ui/skeletons";
 import { ImpersonationBanner } from "./ImpersonationBanner";
+import { IDLE_ACTIVITY_EVENTS, IDLE_SIGN_OUT_MS, idleSignOutDue } from "@/lib/idleSignOut";
 
 type ShellLoadStatus = "loading" | "ready" | "error";
 
+// Staff JWTs last an hour. Remint before that, from the live Supabase session,
+// so an access-token refresh is not mistaken for a revoked account.
 const CLAIMS_REFRESH_INTERVAL_MS = 45 * 60 * 1000;
 
 interface ShellContextValue {
@@ -338,10 +341,51 @@ export function AppShell({
     };
   }, [reloadToken]);
 
+  const sessionIsLive = accessToken !== null;
+  const lastActivityAt = useRef(0);
+  const idleSignOutStarted = useRef(false);
+
+  const signOutAndLeave = useCallback(async () => {
+    if (idleSignOutStarted.current) return;
+    idleSignOutStarted.current = true;
+    const supabase = getBrowserSupabaseClient();
+    try {
+      await supabase.auth.signOut();
+    } finally {
+      // Same teardown as the profile menu's Sign out: drop the Supabase
+      // session, then leave via a document navigation so the shell never
+      // paints a half-cleared page.
+      leaveForLogin();
+    }
+  }, []);
+
   useEffect(() => {
-    if (!accessToken) return;
+    if (!sessionIsLive) return;
 
     let cancelled = false;
+    const supabase = getBrowserSupabaseClient();
+
+    async function currentAccessToken(): Promise<string | null> {
+      // getSession refreshes when the access token is near expiry or already
+      // expired, as long as the refresh token is still good. The React state
+      // can still hold the previous JWT after that.
+      const { data } = await supabase.auth.getSession();
+      return data.session?.access_token ?? null;
+    }
+
+    function staffWasRevoked(err: unknown): boolean {
+      const msg = err instanceof Error ? err.message : "";
+      return msg.includes("unauthorized") || msg.includes("deactivated");
+    }
+
+    async function signOutRevokedStaff() {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // Non-fatal
+      }
+      leaveForLogin();
+    }
 
     const intervalId = setInterval(async () => {
       const viewedAs = peekImpersonationToken();
@@ -355,7 +399,10 @@ export function AppShell({
         return;
       }
       try {
-        const refreshed = await fetchStaffToken(accessToken);
+        const token = await currentAccessToken();
+        if (cancelled || !token) return;
+        setAccessToken((current) => (current === token ? current : token));
+        const refreshed = await fetchStaffToken(token);
         const decoded = decodeStaffTokenClaims(refreshed);
         if (cancelled) return;
         setStaffToken(refreshed);
@@ -363,33 +410,31 @@ export function AppShell({
         setPlatformOwner(decoded.platformOwner);
       } catch (err) {
         console.error("Failed to refresh staff claims", err);
-        const msg = err instanceof Error ? err.message : "";
-        if (msg.includes("unauthorized") || msg.includes("deactivated")) {
-          const supabase = getBrowserSupabaseClient();
-          try {
-            await supabase.auth.signOut();
-          } catch {
-            // Non-fatal
-          }
-          leaveForLogin();
-        }
+        if (cancelled) return;
+        if (staffWasRevoked(err)) await signOutRevokedStaff();
       }
     }, CLAIMS_REFRESH_INTERVAL_MS);
 
-    function checkLivenessOnFocus() {
-      if (!accessToken || peekImpersonationToken()) return;
-      fetchStaffToken(accessToken).catch(async (err) => {
-        const msg = err instanceof Error ? err.message : "";
-        if (msg.includes("unauthorized") || msg.includes("deactivated")) {
-          const supabase = getBrowserSupabaseClient();
-          try {
-            await supabase.auth.signOut();
-          } catch {
-            // Non-fatal
-          }
-          leaveForLogin();
-        }
-      });
+    async function checkLivenessOnFocus() {
+      // Waking a laptop does not count as activity. If the hour already
+      // elapsed while the timer was paused, sign out before refreshing.
+      if (idleSignOutDue(lastActivityAt.current, Date.now())) {
+        await signOutAndLeave();
+        return;
+      }
+      if (peekImpersonationToken()) return;
+      try {
+        const token = await currentAccessToken();
+        // A missing session here is either already signed out (that event
+        // navigates away) or a refresh that failed without revoking the
+        // refresh token. Don't clear the cookies on that second case.
+        if (cancelled || !token) return;
+        setAccessToken((current) => (current === token ? current : token));
+        await fetchStaffToken(token);
+      } catch (err) {
+        if (cancelled) return;
+        if (staffWasRevoked(err)) await signOutRevokedStaff();
+      }
     }
 
     window.addEventListener("focus", checkLivenessOnFocus);
@@ -399,7 +444,41 @@ export function AppShell({
       clearInterval(intervalId);
       window.removeEventListener("focus", checkLivenessOnFocus);
     };
-  }, [accessToken]);
+  }, [sessionIsLive, signOutAndLeave]);
+
+  useEffect(() => {
+    if (!sessionIsLive) return;
+
+    let cancelled = false;
+    let timer = 0;
+
+    function arm(now: number) {
+      lastActivityAt.current = now;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!cancelled) void signOutAndLeave();
+      }, IDLE_SIGN_OUT_MS);
+    }
+
+    function onActivity() {
+      const now = Date.now();
+      if (now - lastActivityAt.current < 1000) return;
+      arm(now);
+    }
+
+    arm(Date.now());
+    for (const eventName of IDLE_ACTIVITY_EVENTS) {
+      window.addEventListener(eventName, onActivity);
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      for (const eventName of IDLE_ACTIVITY_EVENTS) {
+        window.removeEventListener(eventName, onActivity);
+      }
+    };
+  }, [sessionIsLive, pathname, signOutAndLeave]);
 
   const exitImpersonation = useCallback(async () => {
     if (exitPending) return;
@@ -446,16 +525,7 @@ export function AppShell({
       confirmLabel: "Sign out",
     });
     if (!ok) return;
-    const supabase = getBrowserSupabaseClient();
-    try {
-      await supabase.auth.signOut();
-    } finally {
-      // Leave via the browser, not the router. Clearing shell state in place
-      // would repaint the current page with no org ("Select an organization…")
-      // and a stripped sidebar for a beat before the route changed. A document
-      // navigation skips that entirely and drops every in-memory cache with it.
-      leaveForLogin();
-    }
+    await signOutAndLeave();
   }
 
   function handleRetry() {
