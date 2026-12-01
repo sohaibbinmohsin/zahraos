@@ -2102,6 +2102,15 @@ input[type="radio"] {
   width: 100%;
 }
 
+.city-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+  position: static;
+}
+
 .city-dropdown {
   position: absolute;
   top: calc(100% + 4px);
