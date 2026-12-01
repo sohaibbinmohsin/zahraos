@@ -1,17 +1,19 @@
-// Who may approve logged hours. Each person is approved by the role directly above them:
+// Who may approve logged hours. A person may approve anyone below them:
 //
 //   Platform Owner
 //   Super Admin          ("Super Admin", or staff_org_roles.org_tier "super_admin")
 //   Org Admin            ("Org Admin" on the youth-republic module, or org_tier "admin"
 //                         when that person also has youth-republic module access)
-//   City Lead            ("City Lead")
-//   Chapter Lead         ("Chapter Lead")
+//   City Lead            ("City Lead", limited to that city)
+//   Chapter Lead         ("Chapter Lead", limited to that chapter)
 //   everyone else        general volunteers and any other role; they cannot approve hours
 //
-// Platform Owner is staff.platform_owner, not a catalog role. The chain stops there:
-// nobody approves a Platform Owner's hours, including another Platform Owner.
-// A person never approves their own hours. When someone holds more than one of
-// these roles, the highest one decides who approves them.
+// A Super Admin can approve an Org Admin, a City Lead, a Chapter Lead, or a
+// general volunteer. The same is true for every role above the logger.
+// Platform Owner is staff.platform_owner, not a catalog role. Nobody approves a
+// Platform Owner's hours, including another Platform Owner. A person never
+// approves their own hours. When someone holds more than one of these roles,
+// the highest one is the role they approve as.
 
 export const ROLE_SUPER_ADMIN = "Super Admin";
 export const ROLE_ORG_ADMIN = "Org Admin";
@@ -110,6 +112,14 @@ export function highestChainRole(person: {
   return null;
 }
 
+const CHAIN_RANK: Record<ChainRole, number> = {
+  platform_owner: 5,
+  [ROLE_SUPER_ADMIN]: 4,
+  [ROLE_ORG_ADMIN]: 3,
+  [ROLE_CITY_LEAD]: 2,
+  [ROLE_CHAPTER_LEAD]: 1,
+};
+
 export function requiredApprover(logger: ChainRole | null): ChainRole | null {
   if (logger === "platform_owner") return null;
   if (logger === ROLE_SUPER_ADMIN) return "platform_owner";
@@ -154,9 +164,10 @@ export function canApproveLoggedHours(
   const loggerEmail = normalizeEmail(logger.email);
   if (!callerEmail || !loggerEmail) return false;
   if (callerEmail === loggerEmail) return false;
-  const required = requiredApprover(highestChainRole(logger));
-  if (!required) return false;
-  return holdsApproverRole(caller, required, hour);
+  const callerRole = highestChainRole(caller);
+  const loggerRole = highestChainRole(logger);
+  if (!callerRole || CHAIN_RANK[callerRole] <= (loggerRole ? CHAIN_RANK[loggerRole] : 0)) return false;
+  return holdsApproverRole(caller, callerRole, hour);
 }
 
 export function volunteerLogger(email: string | null): ApprovalPerson {

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   listActivityHours,
-  verifyHours,
   listOpportunities,
   listParticipationForOpportunity,
   type ActivityListRow,
@@ -11,7 +10,7 @@ import {
 } from "@/lib/youthRepublicFunctions";
 import useSWR from "swr";
 import { useSelectedOrg, useShellAccessToken, useShellStaffToken } from "@/components/shell/AppShell";
-import { decideHoursApproval, issueHoursApprovalGrant } from "@/lib/platformFunctions";
+import { commitHoursApproval, decideHoursApproval } from "@/lib/platformFunctions";
 import { BulkAssignHoursForm, type ParticipantOption } from "@/components/youth-republic/BulkAssignHoursForm";
 import { AdjustHoursDrawer } from "@/components/youth-republic/AdjustHoursDrawer";
 import { useToast } from "@/components/shell/ToastContext";
@@ -134,18 +133,16 @@ export default function YouthRepublicHoursPage() {
     return perms.canApproveHours && approval[activityHoursId] === true;
   }
 
-  async function grantFor(activityHoursId: string) {
-    if (!accessToken || !organizationId) throw new Error("forbidden");
-    const issued = await issueHoursApprovalGrant({ organizationId, activityHoursId }, accessToken);
-    return issued.approvalGrant;
-  }
-
   async function handleVerify(activityHoursId: string, hoursSubmitted: number) {
-    if (!staffToken) return;
+    if (!accessToken || !organizationId) return;
     setVerifyingId(activityHoursId);
     try {
-      const approvalGrant = await grantFor(activityHoursId);
-      await verifyHours({ activityHoursId, decision: "verified", hoursVerified: hoursSubmitted, approvalGrant }, staffToken);
+      await commitHoursApproval({
+        organizationId,
+        activityHoursId,
+        decision: "verified",
+        hoursVerified: hoursSubmitted,
+      }, accessToken);
       showToast("Shift hours accredited.");
       await load();
     } catch (err) {
@@ -156,9 +153,8 @@ export default function YouthRepublicHoursPage() {
   }
 
   async function handleSaveAdjustment(payload: Omit<VerifyHoursPayload, "approvalGrant">) {
-    if (!staffToken) return;
-    const approvalGrant = await grantFor(payload.activityHoursId);
-    await verifyHours({ ...payload, approvalGrant }, staffToken);
+    if (!accessToken || !organizationId) return;
+    await commitHoursApproval({ organizationId, ...payload }, accessToken);
     showToast("Shift hours adjustment recorded.");
     await load();
   }

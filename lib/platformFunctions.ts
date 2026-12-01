@@ -513,13 +513,19 @@ export function decideHoursApproval(
   );
 }
 
-export function issueHoursApprovalGrant(
-  payload: { organizationId: string; activityHoursId: string },
+export function commitHoursApproval(
+  payload: {
+    organizationId: string;
+    activityHoursId: string;
+    decision: "verified" | "rejected";
+    hoursVerified?: number;
+    rejectionReason?: string;
+  },
   accessToken: string,
 ) {
-  return callFunction<{ approvalGrant: string }>(
+  return callFunction<{ activityHoursId: string }>(
     "hours-approval",
-    { ...payload, mode: "grant" },
+    { ...payload, mode: "commit" },
     accessToken,
   );
 }

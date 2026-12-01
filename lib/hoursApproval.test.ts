@@ -79,7 +79,7 @@ describe("hours approval hierarchy", () => {
     })).toBeNull();
   });
 
-  it("sends each logger to the role directly above and stops at Platform Owner", () => {
+  it("names the lowest role that may approve each logger", () => {
     expect(requiredApprover("platform_owner")).toBeNull();
     expect(requiredApprover(ROLE_SUPER_ADMIN)).toBe("platform_owner");
     expect(requiredApprover(ROLE_ORG_ADMIN)).toBe(ROLE_SUPER_ADMIN);
@@ -106,6 +106,7 @@ describe("hours approval hierarchy", () => {
     expect(canApproveLoggedHours(chapterLead, coordinator, lahore)).toBe(true);
     expect(canApproveLoggedHours(chapterLead, volunteer, karachi)).toBe(false);
     expect(canApproveLoggedHours(chapterLead, volunteer, noPlace)).toBe(false);
+    expect(canApproveLoggedHours(chapterLead, person({ email: "city@youthrepublic.org", roleNames: [ROLE_CITY_LEAD] }), lahore)).toBe(false);
     expect(canApproveLoggedHours(coordinator, volunteer, lahore)).toBe(false);
   });
 
@@ -123,7 +124,9 @@ describe("hours approval hierarchy", () => {
     expect(canApproveLoggedHours(cityLead, chapterLead, { chapterId: "ch-lhr", city: "lahore" })).toBe(true);
     expect(canApproveLoggedHours(cityLead, chapterLead, karachi)).toBe(false);
     expect(canApproveLoggedHours(cityLead, chapterLead, noPlace)).toBe(false);
-    expect(canApproveLoggedHours(cityLead, volunteer, lahore)).toBe(false);
+    expect(canApproveLoggedHours(cityLead, volunteer, lahore)).toBe(true);
+    expect(canApproveLoggedHours(cityLead, volunteer, karachi)).toBe(false);
+    expect(canApproveLoggedHours(cityLead, person({ email: "other-city@youthrepublic.org", roleNames: [ROLE_CITY_LEAD] }), lahore)).toBe(false);
   });
 
   it("lets an Org Admin with Youth Republic access approve City Leads", () => {
@@ -143,11 +146,12 @@ describe("hours approval hierarchy", () => {
     });
 
     expect(canApproveLoggedHours(orgAdmin, cityLead, lahore)).toBe(true);
-    expect(canApproveLoggedHours(orgAdmin, volunteer, lahore)).toBe(false);
+    expect(canApproveLoggedHours(orgAdmin, volunteer, lahore)).toBe(true);
+    expect(canApproveLoggedHours(orgAdmin, person({ email: "chapter@youthrepublic.org", roleNames: [ROLE_CHAPTER_LEAD] }), noPlace)).toBe(true);
     expect(canApproveLoggedHours(orgAdminWithoutModule, cityLead, lahore)).toBe(false);
   });
 
-  it("lets a Super Admin approve Org Admins and nobody further down", () => {
+  it("lets a Super Admin approve anyone below, including a Chapter Lead and a general volunteer", () => {
     const superAdmin = person({ email: "super@youthrepublic.org", orgTier: ORG_TIER_SUPER_ADMIN, hasYouthRepublicAccess: true });
     const orgAdmin = person({
       email: "org@youthrepublic.org",
@@ -155,9 +159,12 @@ describe("hours approval hierarchy", () => {
       hasYouthRepublicAccess: true,
     });
     const cityLead = person({ email: "city@youthrepublic.org", roleNames: [ROLE_CITY_LEAD] });
+    const chapterLead = person({ email: "chapter@youthrepublic.org", roleNames: [ROLE_CHAPTER_LEAD] });
 
     expect(canApproveLoggedHours(superAdmin, orgAdmin, noPlace)).toBe(true);
-    expect(canApproveLoggedHours(superAdmin, cityLead, lahore)).toBe(false);
+    expect(canApproveLoggedHours(superAdmin, cityLead, lahore)).toBe(true);
+    expect(canApproveLoggedHours(superAdmin, chapterLead, noPlace)).toBe(true);
+    expect(canApproveLoggedHours(superAdmin, volunteerLogger("volunteer@youthrepublic.org"), noPlace)).toBe(true);
     expect(canApproveLoggedHours(person({ email: "other@youthrepublic.org", roleNames: [ROLE_SUPER_ADMIN] }), superAdmin, noPlace)).toBe(false);
   });
 
@@ -173,7 +180,7 @@ describe("hours approval hierarchy", () => {
     expect(canApproveLoggedHours(owner, superAdmin, noPlace)).toBe(true);
     expect(canApproveLoggedHours(otherOwner, owner, noPlace)).toBe(false);
     expect(canApproveLoggedHours(owner, person({ email: "owner@youthrepublic.org", platformOwner: true }), noPlace)).toBe(false);
-    expect(canApproveLoggedHours(owner, volunteerLogger("volunteer@youthrepublic.org"), lahore)).toBe(false);
+    expect(canApproveLoggedHours(owner, volunteerLogger("volunteer@youthrepublic.org"), lahore)).toBe(true);
   });
 
   it("hides approval when the logger email is missing or matches the caller", () => {

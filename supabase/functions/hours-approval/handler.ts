@@ -21,7 +21,10 @@ export interface HoursApprovalInput {
   organizationId?: string;
   activityHoursIds?: string[];
   activityHoursId?: string;
-  mode?: "decide" | "grant";
+  mode?: "decide" | "commit";
+  decision?: "verified" | "rejected";
+  hoursVerified?: number;
+  rejectionReason?: string;
 }
 
 export interface HoursApprovalDecision {
@@ -68,19 +71,23 @@ export async function reviewHoursApproval(
   supabase: SupabaseClient,
   reviewer: Reviewer,
   input: HoursApprovalInput,
-): Promise<{ decisions: HoursApprovalDecision[]; approvalGrant?: string }> {
+): Promise<{ decisions: HoursApprovalDecision[]; activityHoursId?: string }> {
   const organizationId = input.organizationId?.trim();
   if (!organizationId) throw new Error("invalid_input");
 
-  const mode = input.mode === "grant" ? "grant" : "decide";
-  const requested = mode === "grant" ? [input.activityHoursId] : input.activityHoursIds ?? [];
+  const mode = input.mode === "commit" ? "commit" : "decide";
+  const requested = mode === "commit" ? [input.activityHoursId] : input.activityHoursIds ?? [];
   const ids = requested
     .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
     .slice(0, 100);
-  if (mode === "grant" && ids.length !== 1) throw new Error("invalid_input");
+  if (mode === "commit" && ids.length !== 1) throw new Error("invalid_input");
+  if (mode === "commit" && input.decision !== "verified" && input.decision !== "rejected") {
+    throw new Error("invalid_input");
+  }
   if (ids.length === 0) return { decisions: [] };
 
-  const hours = await loadHours(supabase, reviewer, organizationId, ids);
+  const staffToken = await staffTokenFor(supabase, reviewer);
+  const hours = await loadHours(staffToken, organizationId, ids);
   const directory = await loadDirectory(
     supabase,
     organizationId,
@@ -109,10 +116,15 @@ export async function reviewHoursApproval(
   if (mode === "decide") return { decisions };
   const decision = decisions[0];
   if (!decision?.canApprove) throw new Error("forbidden");
-  return {
-    decisions,
-    approvalGrant: await signHoursApprovalGrant(decision.id, reviewer.staffId),
-  };
+  const approvalGrant = await signHoursApprovalGrant(decision.id, reviewer.staffId);
+  await postYouthRepublic("verify-hours", staffToken, {
+    activityHoursId: decision.id,
+    decision: input.decision,
+    hoursVerified: input.hoursVerified,
+    rejectionReason: input.rejectionReason,
+    approvalGrant,
+  });
+  return { decisions, activityHoursId: decision.id };
 }
 
 function loggerFor(
@@ -125,34 +137,46 @@ function loggerFor(
   return volunteerLogger(email);
 }
 
-async function loadHours(
-  supabase: SupabaseClient,
-  reviewer: Reviewer,
-  organizationId: string,
-  ids: string[],
-): Promise<RemoteHour[]> {
-  const baseUrl = functionsUrlForModule("youth-republic");
-  if (!baseUrl) throw new Error("youth_republic_unconfigured");
-
+async function staffTokenFor(supabase: SupabaseClient, reviewer: Reviewer): Promise<string> {
   const { data: staff, error } = await supabase
     .from("staff")
     .select("platform_owner")
     .eq("id", reviewer.staffId)
     .single();
   if (error || !staff) throw new Error("forbidden");
+  return await mintStaffToken(supabase, reviewer.staffId, Boolean(staff.platform_owner));
+}
 
-  const staffToken = await mintStaffToken(supabase, reviewer.staffId, Boolean(staff.platform_owner));
-  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/list-activity-hours`, {
+async function postYouthRepublic(
+  path: string,
+  staffToken: string,
+  body: unknown,
+): Promise<Record<string, unknown>> {
+  const baseUrl = functionsUrlForModule("youth-republic");
+  if (!baseUrl) throw new Error("youth_republic_unconfigured");
+  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${staffToken}`,
     },
-    body: JSON.stringify({ organizationId, ids, limit: ids.length }),
+    body: JSON.stringify(body),
   });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "youth_republic_unavailable");
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : "youth_republic_unavailable");
+  return payload;
+}
 
+async function loadHours(
+  staffToken: string,
+  organizationId: string,
+  ids: string[],
+): Promise<RemoteHour[]> {
+  const body = await postYouthRepublic("list-activity-hours", staffToken, {
+    organizationId,
+    ids,
+    limit: ids.length,
+  });
   const activity = Array.isArray(body.activity) ? body.activity : [];
   return activity.map((row: Record<string, unknown>) => ({
     id: String(row.id),

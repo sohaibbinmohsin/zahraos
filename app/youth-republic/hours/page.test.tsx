@@ -19,7 +19,7 @@ vi.mock("@/components/shell/useStaffPermissions", () => ({
 }));
 vi.mock("@/lib/platformFunctions", () => ({
   decideHoursApproval: vi.fn(),
-  issueHoursApprovalGrant: vi.fn(),
+  commitHoursApproval: vi.fn(),
 }));
 vi.mock("@/components/shell/AppShell", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/shell/AppShell")>();
@@ -56,7 +56,7 @@ describe("YouthRepublicHoursPage", () => {
     vi.mocked(platformFunctions.decideHoursApproval).mockResolvedValue({
       decisions: [{ id: "ah-1", canApprove: true }, { id: "ah-2", canApprove: true }],
     });
-    vi.mocked(platformFunctions.issueHoursApprovalGrant).mockResolvedValue({ approvalGrant: "grant-1" });
+    vi.mocked(platformFunctions.commitHoursApproval).mockResolvedValue({ activityHoursId: "ah-1" });
     vi.mocked(useStaffPermissions).mockReturnValue(allPerms);
     vi.mocked(getBrowserSupabaseClient).mockReturnValue({
       auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "platform-token" } } }) },
@@ -84,7 +84,6 @@ describe("YouthRepublicHoursPage", () => {
   });
 
   it("lists activity hours and verifies a row when Verify is clicked, passing the required decision field", async () => {
-    vi.mocked(youthRepublicFunctions.verifyHours).mockResolvedValue({ activityHoursId: "ah-1" });
     const user = userEvent.setup();
 
     renderWithSwr(<YouthRepublicHoursPage />);
@@ -93,14 +92,11 @@ describe("YouthRepublicHoursPage", () => {
     await user.click(await screen.findByRole("button", { name: "Verify" }));
 
     await waitFor(() => {
-      expect(platformFunctions.issueHoursApprovalGrant).toHaveBeenCalledWith(
-        { organizationId: "org-1", activityHoursId: "ah-1" },
+      expect(platformFunctions.commitHoursApproval).toHaveBeenCalledWith(
+        { organizationId: "org-1", activityHoursId: "ah-1", decision: "verified", hoursVerified: 5 },
         "platform-token",
       );
-      expect(youthRepublicFunctions.verifyHours).toHaveBeenCalledWith(
-        { activityHoursId: "ah-1", decision: "verified", hoursVerified: 5, approvalGrant: "grant-1" },
-        "staff-jwt",
-      );
+      expect(youthRepublicFunctions.verifyHours).not.toHaveBeenCalled();
     });
   });
 
@@ -130,7 +126,7 @@ describe("YouthRepublicHoursPage", () => {
 
   it("shows a spinner and loading label on the Verify button while the server call is in flight", async () => {
     let resolve: (v: { activityHoursId: string }) => void = () => {};
-    vi.mocked(youthRepublicFunctions.verifyHours).mockImplementation(
+    vi.mocked(platformFunctions.commitHoursApproval).mockImplementation(
       () => new Promise((r) => { resolve = r; }),
     );
     const user = userEvent.setup();
@@ -142,7 +138,7 @@ describe("YouthRepublicHoursPage", () => {
     expect(busy).toHaveAttribute("aria-busy", "true");
 
     resolve({ activityHoursId: "ah-1" });
-    await waitFor(() => expect(youthRepublicFunctions.verifyHours).toHaveBeenCalled());
+    await waitFor(() => expect(platformFunctions.commitHoursApproval).toHaveBeenCalled());
   });
 
   it("loads participants for the selected opportunity so bulk-assign can offer them", async () => {

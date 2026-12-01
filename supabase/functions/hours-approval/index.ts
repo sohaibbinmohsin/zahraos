@@ -12,11 +12,11 @@ export async function handleRequest(req: Request): Promise<Response> {
     const supabase = getAdminClient();
     const session = await verifyPlatformStaffSession(supabase, req.headers.get("Authorization"));
     const input = await req.json();
-    const mode = input?.mode === "grant" ? "grant" : "decide";
-    if (mode === "grant") {
+    const mode = input?.mode === "commit" ? "commit" : "decide";
+    if (mode === "commit") {
       await rejectImpersonatedWrite(supabase, session.staffId, req);
     }
-    const reviewer = mode === "grant" ? session : await reviewerForDecision(req, session);
+    const reviewer = mode === "commit" ? session : await reviewerForDecision(req, session);
     const result = await reviewHoursApproval(supabase, reviewer, { ...input, mode });
     return new Response(JSON.stringify(result), {
       status: 200,
