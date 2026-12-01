@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CreateOpportunityForm } from "./CreateOpportunityForm";
+import { DRIVE_NAME_MAX_LENGTH } from "@/lib/driveFormRules";
 import * as youthRepublicFunctions from "@/lib/youthRepublicFunctions";
 import * as platformFunctions from "@/lib/platformFunctions";
 import * as appShell from "@/components/shell/AppShell";
@@ -27,8 +28,8 @@ async function selectCustomOption(user: ReturnType<typeof userEvent.setup>, labe
 async function fillStep1(user: ReturnType<typeof userEvent.setup>) {
   const nameInput = screen.getByLabelText("Name") as HTMLInputElement;
   if (!nameInput.value) await user.type(nameInput, "Test Opportunity");
-  const cityInput = screen.queryByLabelText("City");
-  if (cityInput && !(cityInput as HTMLInputElement).value) {
+  const cityInput = screen.queryByLabelText("Cities");
+  if (cityInput && !screen.queryByRole("button", { name: "Remove Karachi" })) {
     await user.type(cityInput, "Karachi");
     await user.click(await screen.findByRole("option", { name: /^Karachi/ }));
   }
@@ -217,8 +218,9 @@ describe("CreateOpportunityForm", () => {
     render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={vi.fn()} />);
 
     const nameInput = screen.getByLabelText("Name");
-    expect(nameInput).toHaveAttribute("maxLength", "80");
-    expect(screen.getByText("0/80")).toBeInTheDocument();
+    expect(DRIVE_NAME_MAX_LENGTH).toBe(80);
+    expect(nameInput).toHaveAttribute("maxLength", String(DRIVE_NAME_MAX_LENGTH));
+    expect(screen.getByText(`0/${DRIVE_NAME_MAX_LENGTH}`)).toBeInTheDocument();
 
     const descInput = screen.getByPlaceholderText(/Pack and distribute ration hampers/i);
     expect(descInput).toHaveAttribute("maxLength", "200");
@@ -264,25 +266,33 @@ describe("CreateOpportunityForm", () => {
     );
 
     // Initially onsite: city and venue inputs are visible
-    const cityInput = screen.getByLabelText("City");
+    const cityInput = screen.getByLabelText("Cities");
     expect(cityInput).toBeInTheDocument();
     expect(screen.getByLabelText(/Venue/i)).toBeInTheDocument();
 
-    // Type to filter cities
+    // Type to filter cities, then add a second city. The search box clears
+    // after each pick and the chosen cities stay as chips.
     await user.type(cityInput, "Laho");
     expect(screen.getByRole("option", { name: /Lahore/i })).toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: /Lahore/i }));
-    expect(cityInput).toHaveValue("Lahore");
+    expect(screen.getByRole("button", { name: "Remove Lahore" })).toBeInTheDocument();
+    expect(cityInput).toHaveValue("");
+
+    await user.type(cityInput, "Kara");
+    await user.click(await screen.findByRole("option", { name: /^Karachi/ }));
+    expect(screen.getByRole("button", { name: "Remove Karachi" })).toBeInTheDocument();
 
     // Switch to Virtual / Online Volunteer Role
     await selectCustomOption(user, "Delivery Format", "Virtual / Online Volunteer Role");
-    expect(screen.queryByLabelText("City")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Cities")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Venue/i)).not.toBeInTheDocument();
 
     // Switch back to onsite
     await selectCustomOption(user, "Delivery Format", "On-Site (Physical Venue)");
-    expect(screen.getByLabelText("City")).toBeInTheDocument();
+    expect(screen.getByLabelText("Cities")).toBeInTheDocument();
     expect(screen.getByLabelText(/Venue/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove Lahore" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove Karachi" })).toBeInTheDocument();
   });
 
   it("ensures Step 1 bottom action buttons container is right-aligned", () => {
@@ -461,4 +471,205 @@ describe("CreateOpportunityForm", () => {
       expect(onCreated).toHaveBeenCalled();
     });
   });
+
+  it("saves every selected city, joined with commas", async () => {
+    vi.mocked(youthRepublicFunctions.createOpportunity).mockResolvedValue({ opportunityId: "opp-cities" });
+    const user = userEvent.setup();
+    render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("Name"), "Ramazan Dastarkhawan");
+    const cityInput = screen.getByLabelText("Cities");
+    await user.type(cityInput, "Laho");
+    await user.click(await screen.findByRole("option", { name: /^Lahore/ }));
+    await user.type(cityInput, "Kara");
+    await user.click(await screen.findByRole("option", { name: /^Karachi/ }));
+    await user.type(cityInput, "Islam");
+    await user.click(await screen.findByRole("option", { name: /^Islamabad/ }));
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => {
+      expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Ramazan Dastarkhawan",
+          city: "Lahore, Karachi, Islamabad",
+          location: "Lahore, Karachi, Islamabad",
+        }),
+        "staff-jwt",
+      );
+    });
+  });
+
+  it("hints to set the delivery format when the venue is online, and still saves the typed text", async () => {
+    vi.mocked(youthRepublicFunctions.createOpportunity).mockResolvedValue({ opportunityId: "opp-online-venue" });
+    const user = userEvent.setup();
+    render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={vi.fn()} />);
+
+    const venue = screen.getByLabelText(/Venue/i);
+    await user.type(venue, "  OnLiNe  ");
+    expect(venue).toHaveValue("  OnLiNe  ");
+    expect(screen.getByText(/set the delivery format to online/i)).toBeInTheDocument();
+    expect(venue.closest(".form-group")).toHaveTextContent(/instead of typing it in the venue/i);
+
+    await user.clear(venue);
+    await user.type(venue, "Online Hall");
+    expect(screen.queryByText(/set the delivery format to online/i)).not.toBeInTheDocument();
+
+    await user.clear(venue);
+    await user.type(venue, "online");
+    await user.type(screen.getByLabelText("Name"), "Venue Online Drive");
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => {
+      expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Venue Online Drive", venue: "online" }),
+        "staff-jwt",
+      );
+    });
+    expect(screen.getByLabelText(/Venue/i)).toHaveValue("online");
+  });
+
+  it("shows a date-order message on the field that breaks the rule and refuses to save", async () => {
+    vi.mocked(youthRepublicFunctions.createOpportunity).mockResolvedValue({ opportunityId: "opp-dates" });
+    const user = userEvent.setup();
+    render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={vi.fn()} />);
+
+    await fillStep1(user);
+    expect(screen.queryByText(/on or before the application deadline/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/on or before the drive end/i)).not.toBeInTheDocument();
+
+    const open = screen.getByLabelText("Applications Open");
+    const deadline = screen.getByLabelText("Application Deadline");
+    const start = screen.getByLabelText("Drive Start Date");
+    const end = screen.getByLabelText(/Drive End Date/i);
+
+    await user.clear(deadline);
+    await user.type(deadline, "2026-05-01");
+    expect(deadline.closest(".form-group")).toHaveTextContent(/on or after the date applications open/i);
+    expect(open.closest(".form-group")).not.toHaveTextContent(/on or before the application deadline/i);
+
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(youthRepublicFunctions.createOpportunity).not.toHaveBeenCalled();
+
+    await user.clear(deadline);
+    await user.type(deadline, "2026-06-01");
+    await user.clear(open);
+    await user.type(open, "2026-06-20");
+    expect(open.closest(".form-group")).toHaveTextContent(/on or before the application deadline/i);
+    expect(deadline.closest(".form-group")).not.toHaveTextContent(/on or after the date applications open/i);
+
+    await user.clear(open);
+    await user.type(open, "2026-06-01");
+    await user.clear(start);
+    await user.type(start, "2026-07-01");
+    expect(start.closest(".form-group")).toHaveTextContent(/on or before the drive end/i);
+
+    await user.clear(start);
+    await user.type(start, "2026-06-01");
+    await user.clear(deadline);
+    await user.type(deadline, "2026-06-20");
+    expect(deadline.closest(".form-group")).toHaveTextContent(/on or before the drive end/i);
+    // A deadline after the drive has started is allowed once it is still on or before the end.
+    await user.clear(end);
+    await user.type(end, "2026-06-30");
+    expect(deadline.closest(".form-group")).not.toHaveTextContent(/on or before the drive end/i);
+    expect(start.closest(".form-group")).not.toHaveTextContent(/on or before the drive end/i);
+
+    // Move the start into the drive, then pull the end forward so this one edit breaks both end-date rules.
+    await user.clear(start);
+    await user.type(start, "2026-06-15");
+    await user.clear(end);
+    await user.type(end, "2026-06-10");
+    expect(end.closest(".form-group")?.textContent ?? "").toMatch(/on or after the drive start/i);
+    expect(end.closest(".form-group")?.textContent ?? "").toMatch(/on or after the application deadline/i);
+
+    await user.clear(end);
+    expect(screen.queryByText(/on or after the drive start/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/on or after the application deadline/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/on or before the drive end/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          applicationOpenAt: expect.any(String),
+          applicationDeadline: expect.any(String),
+          activityStartAt: expect.any(String),
+          activityEndAt: null,
+        }),
+        "staff-jwt",
+      );
+    });
+  }, 20000);
+
+  it("blocks an update while loaded dates are out of order", async () => {
+    vi.mocked(youthRepublicFunctions.updateOpportunity).mockResolvedValue({ opportunityId: "opp-live" });
+    const user = userEvent.setup();
+    render(
+      <CreateOpportunityForm
+        organizationId="org-1"
+        staffToken="staff-jwt"
+        accessToken={null}
+        onCreated={vi.fn()}
+        initialOpportunity={{
+          id: "opp-live",
+          name: "Live Food Drive",
+          type: "community",
+          computedStatus: "open",
+          applicationOpenAt: "2026-07-01T00:00:00.000Z",
+          applicationDeadline: "2026-06-01T00:00:00.000Z",
+        }}
+      />,
+    );
+
+    expect(screen.getByLabelText("Applications Open").closest(".form-group")).toHaveTextContent(
+      /on or before the application deadline/i,
+    );
+    await user.click(screen.getByRole("button", { name: "Update changes" }));
+    expect(youthRepublicFunctions.updateOpportunity).not.toHaveBeenCalled();
+  });
+
+  it("warns when an application question collects name, email, or phone, and keeps the question", async () => {
+    vi.mocked(youthRepublicFunctions.createOpportunity).mockResolvedValue({ opportunityId: "opp-q" });
+    const user = userEvent.setup();
+    render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={vi.fn()} />);
+
+    await fillStep1(user);
+    await user.click(screen.getByRole("button", { name: /Proceed to Application Form Builder/i }));
+    await user.click(screen.getByRole("button", { name: /\+ Add Question/i }));
+
+    const label = screen.getByPlaceholderText("Question text / prompt");
+    expect(screen.queryByText(/volunteer profile/i)).not.toBeInTheDocument();
+
+    await selectCustomOption(user, "Question 1 type", "Email");
+    expect(screen.getByText(/already collects this on the volunteer profile/i)).toBeInTheDocument();
+    expect(label).toHaveValue("New Question Title");
+
+    await selectCustomOption(user, "Question 1 type", "Short Answer");
+    expect(screen.queryByText(/volunteer profile/i)).not.toBeInTheDocument();
+
+    await user.clear(label);
+    await user.type(label, "Full name");
+    expect(screen.getByText(/should not be asked twice/i)).toBeInTheDocument();
+    expect(label).toHaveValue("Full name");
+
+    await user.clear(label);
+    await user.type(label, "Emergency contact phone");
+    expect(screen.queryByText(/volunteer profile/i)).not.toBeInTheDocument();
+
+    await user.clear(label);
+    await user.type(label, "Phone number");
+    expect(label.closest(".question-card")).toHaveTextContent(/volunteer profile/i);
+
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          applicationForm: expect.objectContaining({
+            fields: [expect.objectContaining({ label: "Phone number", type: "short_text" })],
+          }),
+        }),
+        "staff-jwt",
+      );
+    });
+  }, 20000);
 });

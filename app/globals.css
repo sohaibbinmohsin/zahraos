@@ -1636,9 +1636,9 @@ h1, h2, h3, h4, h5, h6 {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 1.25rem;
-  /* Size each card to its content. Stretching a short card up to a taller
-     neighbour reopened the empty band under the title. */
-  align-items: start;
+  /* One height for every card in a row. The title slot, not the capacity bar,
+     is what makes a short name as tall as a max-length name. */
+  align-items: stretch;
 }
 
 .opp-card {
@@ -1652,17 +1652,14 @@ h1, h2, h3, h4, h5, h6 {
   gap: .75rem;
   position: relative;
   box-shadow: var(--shadow-sm);
-  /* Hug the badges, title, capacity, location, dates, and actions.
-     A fixed height left an empty band under short titles. */
-  height: auto;
+  height: 100%;
   box-sizing: border-box;
-  overflow: hidden;
 }
 
 .opp-card > div:first-child {
   display: flex;
   flex-direction: column;
-  flex: none;
+  flex: 1 1 auto;
   min-height: 0;
 }
 
@@ -1676,47 +1673,32 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .opp-title {
+  display: grid;
   font-family: var(--font-display);
   font-size: var(--text-base);
   font-weight: 600;
   color: var(--ink);
   line-height: 1.25;
   letter-spacing: .01em;
-  /* Wrap on word boundaries. Do not clamp the name or break inside a word. */
+  /* The hidden reserve sets the row height. Do not clamp or clip the name. */
   flex-shrink: 0;
   overflow: visible;
+}
+
+.opp-title-text,
+.opp-title-reserve {
+  grid-area: 1 / 1;
+  min-width: 0;
   overflow-wrap: break-word;
 }
 
-.opp-capacity {
-  margin-top: .45rem;
-  flex-shrink: 0;
-}
-
-.opp-capacity-label {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.opp-capacity-bar {
-  width: 90px;
-  height: 5px;
-  background: var(--bg-page);
-  border-radius: 99px;
-  border: 1px solid var(--line);
-  margin-top: 3px;
-  overflow: hidden;
-}
-
-.opp-capacity-fill {
-  height: 100%;
-  background: var(--brand);
+.opp-title-reserve {
+  visibility: hidden;
 }
 
 .opp-meta-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: .85rem;
   margin-top: .55rem;
   font-size: var(--text-xs);
@@ -1724,6 +1706,8 @@ h1, h2, h3, h4, h5, h6 {
   font-weight: 500;
   flex-wrap: wrap;
   flex-shrink: 0;
+  /* Two lines, so a wrapped city or date does not change the card height. */
+  min-height: 2.75rem;
 }
 
 .opp-meta-item {
@@ -1741,12 +1725,14 @@ h1, h2, h3, h4, h5, h6 {
 
 .opp-footer {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: flex-start;
   flex-wrap: wrap;
   gap: .5rem;
   border-top: 1px solid var(--line-subtle);
   padding-top: .75rem;
+  /* Room for a draft note plus a wrapped action row, on every card. */
+  min-height: 5rem;
 }
 
 .opp-draft-note {
@@ -1908,6 +1894,14 @@ input[type="password"].dots-placeholder::placeholder,
 }
 
 .form-textarea { resize: vertical; }
+
+.field-hint {
+  margin-top: .35rem;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
 
 .form-input.field-invalid,
 .form-select.field-invalid,

@@ -210,3 +210,163 @@ export function CityCombobox({
     </div>
   );
 }
+
+/**
+ * Search-and-add cities. Each pick comes from the Pakistan city list and
+ * shows up as a chip. The stored value is those names joined with commas.
+ */
+export function CityMultiSelect({
+  id = "oppCity",
+  values,
+  onChange,
+}: {
+  id?: string;
+  values: string[];
+  onChange: (cities: string[]) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const filtered = filterCities(query);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+        setHighlightedIndex(-1);
+        setQuery("");
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  function hasCity(label: string) {
+    return values.some((city) => city.toLowerCase() === label.toLowerCase());
+  }
+
+  function toggleCity(city: CityOption) {
+    onChange(
+      hasCity(city.label)
+        ? values.filter((value) => value.toLowerCase() !== city.label.toLowerCase())
+        : [...values, city.label],
+    );
+    setQuery("");
+    setIsOpen(false);
+    setHighlightedIndex(-1);
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+        setHighlightedIndex(0);
+      } else {
+        setHighlightedIndex((prev) => (prev < filtered.length - 1 ? prev + 1 : 0));
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!isOpen) {
+        setIsOpen(true);
+        setHighlightedIndex(Math.max(filtered.length - 1, 0));
+      } else {
+        setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : filtered.length - 1));
+      }
+    } else if (e.key === "Enter") {
+      if (isOpen && highlightedIndex >= 0 && highlightedIndex < filtered.length) {
+        e.preventDefault();
+        toggleCity(filtered[highlightedIndex]);
+      }
+    } else if (e.key === "Escape") {
+      setIsOpen(false);
+      setHighlightedIndex(-1);
+      setQuery("");
+    }
+  }
+
+  return (
+    <div className="city-select-wrap" ref={containerRef}>
+      {values.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mb-1.5">
+          {values.map((city) => (
+            <span
+              key={city}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-[var(--bg-page)] px-2 py-0.5 text-xs font-medium text-[var(--ink)]"
+            >
+              {city}
+              <button
+                type="button"
+                className="text-[var(--ink-3)] hover:text-[var(--ink)] leading-none"
+                aria-label={`Remove ${city}`}
+                onClick={() => onChange(values.filter((value) => value !== city))}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="relative">
+        <input
+          ref={inputRef}
+          id={id}
+          className="form-input pr-8"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setIsOpen(true);
+            setHighlightedIndex(0);
+          }}
+          onFocus={() => {
+            setIsOpen(true);
+            setHighlightedIndex(-1);
+          }}
+          onKeyDown={handleKeyDown}
+          placeholder={values.length > 0 ? "Add another city…" : "Select or search city…"}
+          autoComplete="off"
+        />
+        <span
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--ink-3)] pointer-events-none"
+          aria-hidden="true"
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </span>
+      </div>
+      {isOpen && (
+        <div className="city-dropdown" role="listbox" aria-label="Cities">
+          {filtered.length === 0 ? (
+            <div className="p-2 text-xs text-[var(--ink-3)] text-center">
+              No matching cities found in list
+            </div>
+          ) : (
+            filtered.map((city, idx) => {
+              const isSelected = hasCity(city.label);
+              const isHighlighted = idx === highlightedIndex;
+              return (
+                <div
+                  key={city.id}
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`city-option ${isSelected ? "selected" : ""} ${isHighlighted ? "active" : ""}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    toggleCity(city);
+                  }}
+                  onMouseEnter={() => setHighlightedIndex(idx)}
+                >
+                  <span className="font-medium text-[var(--ink)]">{city.label}</span>
+                  {city.secondary && <span className="city-option-secondary">{city.secondary}</span>}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
