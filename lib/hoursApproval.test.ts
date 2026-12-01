@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
+  MODULE_YOUTH_REPUBLIC,
+  ORG_TIER_ADMIN,
   ORG_TIER_SUPER_ADMIN,
   ROLE_CHAPTER_LEAD,
   ROLE_CITY_LEAD,
+  ROLE_ORG_ADMIN,
   ROLE_SUPER_ADMIN,
   approvalPersonFromRecords,
   canApproveLoggedHours,
   highestChainRole,
   requiredApprover,
-  resolveHourCity,
   volunteerLogger,
   type ApprovalPerson,
+  type HourLocation,
 } from "./hoursApproval";
+
+const lahore: HourLocation = { chapterId: "ch-lhr", city: "Lahore" };
+const karachi: HourLocation = { chapterId: "ch-khi", city: "Karachi" };
+const noPlace: HourLocation = { chapterId: null, city: null };
 
 function person(overrides: Partial<ApprovalPerson> = {}): ApprovalPerson {
   return {
@@ -19,150 +26,191 @@ function person(overrides: Partial<ApprovalPerson> = {}): ApprovalPerson {
     platformOwner: false,
     orgTier: null,
     roleNames: [],
+    hasYouthRepublicAccess: false,
     cityLeadCities: [],
+    chapterLeadChapters: [],
     ...overrides,
   };
 }
 
 describe("hours approval hierarchy", () => {
-  it("ranks platform owner above Super Admin above City Lead above Chapter Lead", () => {
+  it("ranks Platform Owner above Super Admin above Org Admin above City Lead above Chapter Lead", () => {
     expect(highestChainRole({
       platformOwner: true,
       orgTier: ORG_TIER_SUPER_ADMIN,
-      roleNames: [ROLE_CITY_LEAD, ROLE_CHAPTER_LEAD],
+      roleNames: [ROLE_ORG_ADMIN, ROLE_CITY_LEAD],
+      hasYouthRepublicAccess: true,
     })).toBe("platform_owner");
     expect(highestChainRole({
       platformOwner: false,
       orgTier: ORG_TIER_SUPER_ADMIN,
-      roleNames: [ROLE_CITY_LEAD],
+      roleNames: [ROLE_ORG_ADMIN, ROLE_CITY_LEAD],
+      hasYouthRepublicAccess: true,
     })).toBe(ROLE_SUPER_ADMIN);
+    expect(highestChainRole({
+      platformOwner: false,
+      orgTier: ORG_TIER_ADMIN,
+      roleNames: [ROLE_CITY_LEAD, ROLE_CHAPTER_LEAD],
+      hasYouthRepublicAccess: true,
+    })).toBe(ROLE_ORG_ADMIN);
+    expect(highestChainRole({
+      platformOwner: false,
+      orgTier: ORG_TIER_ADMIN,
+      roleNames: [ROLE_ORG_ADMIN],
+      hasYouthRepublicAccess: false,
+    })).toBeNull();
     expect(highestChainRole({
       platformOwner: false,
       orgTier: null,
-      roleNames: [ROLE_SUPER_ADMIN, ROLE_CITY_LEAD],
-    })).toBe(ROLE_SUPER_ADMIN);
-    expect(highestChainRole({
-      platformOwner: false,
-      orgTier: "admin",
       roleNames: [ROLE_CITY_LEAD, ROLE_CHAPTER_LEAD],
+      hasYouthRepublicAccess: true,
     })).toBe(ROLE_CITY_LEAD);
     expect(highestChainRole({
       platformOwner: false,
       orgTier: null,
       roleNames: [ROLE_CHAPTER_LEAD, "Drive Coordinator"],
+      hasYouthRepublicAccess: true,
     })).toBe(ROLE_CHAPTER_LEAD);
     expect(highestChainRole({
       platformOwner: false,
-      orgTier: "admin",
-      roleNames: ["Org Admin"],
+      orgTier: null,
+      roleNames: ["Drive Coordinator", "Auditor"],
+      hasYouthRepublicAccess: true,
     })).toBeNull();
   });
 
-  it("sends each logger to the next role up and stops at platform owner", () => {
+  it("sends each logger to the role directly above and stops at Platform Owner", () => {
     expect(requiredApprover("platform_owner")).toBeNull();
     expect(requiredApprover(ROLE_SUPER_ADMIN)).toBe("platform_owner");
-    expect(requiredApprover(ROLE_CITY_LEAD)).toBe(ROLE_SUPER_ADMIN);
+    expect(requiredApprover(ROLE_ORG_ADMIN)).toBe(ROLE_SUPER_ADMIN);
+    expect(requiredApprover(ROLE_CITY_LEAD)).toBe(ROLE_ORG_ADMIN);
     expect(requiredApprover(ROLE_CHAPTER_LEAD)).toBe(ROLE_CITY_LEAD);
-    expect(requiredApprover(null)).toBe(ROLE_CITY_LEAD);
+    expect(requiredApprover(null)).toBe(ROLE_CHAPTER_LEAD);
   });
 
-  it("lets a City Lead approve chapter leads and volunteers in that city only", () => {
-    const lahoreLead = person({
+  it("lets a Chapter Lead approve other roles in their chapter only", () => {
+    const chapterLead = person({
+      email: "chapter@youthrepublic.org",
+      roleNames: [ROLE_CHAPTER_LEAD],
+      hasYouthRepublicAccess: true,
+      chapterLeadChapters: ["ch-lhr"],
+    });
+    const volunteer = volunteerLogger("volunteer@youthrepublic.org");
+    const coordinator = person({
+      email: "drive@youthrepublic.org",
+      roleNames: ["Drive Coordinator"],
+      hasYouthRepublicAccess: true,
+    });
+
+    expect(canApproveLoggedHours(chapterLead, volunteer, lahore)).toBe(true);
+    expect(canApproveLoggedHours(chapterLead, coordinator, lahore)).toBe(true);
+    expect(canApproveLoggedHours(chapterLead, volunteer, karachi)).toBe(false);
+    expect(canApproveLoggedHours(chapterLead, volunteer, noPlace)).toBe(false);
+    expect(canApproveLoggedHours(coordinator, volunteer, lahore)).toBe(false);
+  });
+
+  it("lets a City Lead approve Chapter Leads in that city only", () => {
+    const cityLead = person({
       email: "city@youthrepublic.org",
       roleNames: [ROLE_CITY_LEAD],
+      hasYouthRepublicAccess: true,
       cityLeadCities: ["Lahore"],
     });
     const chapterLead = person({ email: "chapter@youthrepublic.org", roleNames: [ROLE_CHAPTER_LEAD] });
-    const ambassador = volunteerLogger("ambassador@youthrepublic.org");
+    const volunteer = volunteerLogger("volunteer@youthrepublic.org");
 
-    expect(canApproveLoggedHours(lahoreLead, chapterLead, "Lahore")).toBe(true);
-    expect(canApproveLoggedHours(lahoreLead, ambassador, "lahore")).toBe(true);
-    expect(canApproveLoggedHours(lahoreLead, chapterLead, "Karachi")).toBe(false);
-    expect(canApproveLoggedHours(lahoreLead, ambassador, null)).toBe(false);
+    expect(canApproveLoggedHours(cityLead, chapterLead, lahore)).toBe(true);
+    expect(canApproveLoggedHours(cityLead, chapterLead, { chapterId: "ch-lhr", city: "lahore" })).toBe(true);
+    expect(canApproveLoggedHours(cityLead, chapterLead, karachi)).toBe(false);
+    expect(canApproveLoggedHours(cityLead, chapterLead, noPlace)).toBe(false);
+    expect(canApproveLoggedHours(cityLead, volunteer, lahore)).toBe(false);
   });
 
-  it("does not let a City Lead, Chapter Lead, or Super Admin approve outside their step", () => {
-    const cityLead = person({ email: "city@youthrepublic.org", roleNames: [ROLE_CITY_LEAD], cityLeadCities: ["Lahore"] });
-    const chapterLead = person({ email: "chapter@youthrepublic.org", roleNames: [ROLE_CHAPTER_LEAD] });
-    const superAdmin = person({ email: "super@youthrepublic.org", roleNames: [ROLE_SUPER_ADMIN] });
-    const owner = person({ email: "owner@youthrepublic.org", platformOwner: true });
-    const ambassador = volunteerLogger("ambassador@youthrepublic.org");
-
-    expect(canApproveLoggedHours(chapterLead, ambassador, "Lahore")).toBe(false);
-    expect(canApproveLoggedHours(superAdmin, ambassador, "Lahore")).toBe(false);
-    expect(canApproveLoggedHours(owner, ambassador, "Lahore")).toBe(false);
-    expect(canApproveLoggedHours(cityLead, cityLead, "Lahore")).toBe(false);
-    expect(canApproveLoggedHours(chapterLead, chapterLead, "Lahore")).toBe(false);
-  });
-
-  it("lets a Super Admin approve City Lead hours and nobody else's", () => {
-    const superAdmin = person({ email: "super@youthrepublic.org", orgTier: ORG_TIER_SUPER_ADMIN });
-    const otherSuper = person({ email: "other-super@youthrepublic.org", roleNames: [ROLE_SUPER_ADMIN] });
+  it("lets an Org Admin with Youth Republic access approve City Leads", () => {
+    const orgAdmin = person({
+      email: "org@youthrepublic.org",
+      orgTier: ORG_TIER_ADMIN,
+      roleNames: [ROLE_ORG_ADMIN],
+      hasYouthRepublicAccess: true,
+    });
     const cityLead = person({ email: "city@youthrepublic.org", roleNames: [ROLE_CITY_LEAD, ROLE_CHAPTER_LEAD] });
-    const ambassador = volunteerLogger("ambassador@youthrepublic.org");
+    const volunteer = volunteerLogger("volunteer@youthrepublic.org");
+    const orgAdminWithoutModule = person({
+      email: "plain-admin@youthrepublic.org",
+      orgTier: ORG_TIER_ADMIN,
+      roleNames: [ROLE_ORG_ADMIN],
+      hasYouthRepublicAccess: false,
+    });
 
-    expect(canApproveLoggedHours(superAdmin, cityLead, "Lahore")).toBe(true);
-    expect(canApproveLoggedHours(superAdmin, ambassador, "Lahore")).toBe(false);
-    expect(canApproveLoggedHours(otherSuper, superAdmin, null)).toBe(false);
-    expect(canApproveLoggedHours(person({ email: "city@youthrepublic.org", roleNames: [ROLE_CITY_LEAD] }), cityLead, "Lahore")).toBe(false);
+    expect(canApproveLoggedHours(orgAdmin, cityLead, lahore)).toBe(true);
+    expect(canApproveLoggedHours(orgAdmin, volunteer, lahore)).toBe(false);
+    expect(canApproveLoggedHours(orgAdminWithoutModule, cityLead, lahore)).toBe(false);
   });
 
-  it("lets a Platform Owner approve Super Admin hours and not their own", () => {
+  it("lets a Super Admin approve Org Admins and nobody further down", () => {
+    const superAdmin = person({ email: "super@youthrepublic.org", orgTier: ORG_TIER_SUPER_ADMIN, hasYouthRepublicAccess: true });
+    const orgAdmin = person({
+      email: "org@youthrepublic.org",
+      roleNames: [ROLE_ORG_ADMIN, ROLE_CITY_LEAD],
+      hasYouthRepublicAccess: true,
+    });
+    const cityLead = person({ email: "city@youthrepublic.org", roleNames: [ROLE_CITY_LEAD] });
+
+    expect(canApproveLoggedHours(superAdmin, orgAdmin, noPlace)).toBe(true);
+    expect(canApproveLoggedHours(superAdmin, cityLead, lahore)).toBe(false);
+    expect(canApproveLoggedHours(person({ email: "other@youthrepublic.org", roleNames: [ROLE_SUPER_ADMIN] }), superAdmin, noPlace)).toBe(false);
+  });
+
+  it("lets a Platform Owner approve Super Admins and not their own hours", () => {
     const owner = person({ email: "owner@youthrepublic.org", platformOwner: true, roleNames: [ROLE_SUPER_ADMIN] });
-    const superAdmin = person({ email: "super@youthrepublic.org", roleNames: [ROLE_SUPER_ADMIN, ROLE_CITY_LEAD] });
+    const superAdmin = person({
+      email: "super@youthrepublic.org",
+      roleNames: [ROLE_SUPER_ADMIN, ROLE_ORG_ADMIN],
+      hasYouthRepublicAccess: true,
+    });
     const otherOwner = person({ email: "other-owner@youthrepublic.org", platformOwner: true });
 
-    expect(canApproveLoggedHours(owner, superAdmin, null)).toBe(true);
-    expect(canApproveLoggedHours(otherOwner, owner, null)).toBe(false);
-    expect(canApproveLoggedHours(owner, person({ email: "owner@youthrepublic.org", platformOwner: true }), null)).toBe(false);
+    expect(canApproveLoggedHours(owner, superAdmin, noPlace)).toBe(true);
+    expect(canApproveLoggedHours(otherOwner, owner, noPlace)).toBe(false);
+    expect(canApproveLoggedHours(owner, person({ email: "owner@youthrepublic.org", platformOwner: true }), noPlace)).toBe(false);
+    expect(canApproveLoggedHours(owner, volunteerLogger("volunteer@youthrepublic.org"), lahore)).toBe(false);
   });
 
   it("hides approval when the logger email is missing or matches the caller", () => {
-    const cityLead = person({
-      email: "City@YouthRepublic.org",
-      roleNames: [ROLE_CITY_LEAD],
-      cityLeadCities: null,
+    const chapterLead = person({
+      email: "Chapter@YouthRepublic.org",
+      roleNames: [ROLE_CHAPTER_LEAD],
+      chapterLeadChapters: null,
     });
-    expect(canApproveLoggedHours(cityLead, volunteerLogger("city@youthrepublic.org"), "Lahore")).toBe(false);
-    expect(canApproveLoggedHours(cityLead, volunteerLogger(null), "Lahore")).toBe(false);
-    expect(canApproveLoggedHours(person({ email: null, roleNames: [ROLE_CITY_LEAD], cityLeadCities: null }), volunteerLogger("a@youthrepublic.org"), "Lahore")).toBe(false);
+    expect(canApproveLoggedHours(chapterLead, volunteerLogger("chapter@youthrepublic.org"), lahore)).toBe(false);
+    expect(canApproveLoggedHours(chapterLead, volunteerLogger(null), lahore)).toBe(false);
+    expect(canApproveLoggedHours(person({ email: null, roleNames: [ROLE_CHAPTER_LEAD], chapterLeadChapters: null }), volunteerLogger("a@youthrepublic.org"), lahore)).toBe(false);
   });
 
-  it("treats an org-wide City Lead as covering every city", () => {
-    const lead = person({ email: "city@youthrepublic.org", roleNames: [ROLE_CITY_LEAD], cityLeadCities: null });
-    expect(canApproveLoggedHours(lead, volunteerLogger("a@youthrepublic.org"), "Quetta")).toBe(true);
+  it("treats an org-wide Chapter Lead as covering every chapter", () => {
+    const lead = person({
+      email: "chapter@youthrepublic.org",
+      roleNames: [ROLE_CHAPTER_LEAD],
+      chapterLeadChapters: null,
+    });
+    expect(canApproveLoggedHours(lead, volunteerLogger("a@youthrepublic.org"), karachi)).toBe(true);
+    expect(canApproveLoggedHours(lead, volunteerLogger("a@youthrepublic.org"), noPlace)).toBe(true);
   });
 
-  it("prefers the chapter city when placing hours", () => {
-    expect(resolveHourCity({
-      chapterCity: "Lahore",
-      opportunityCity: "Karachi",
-      volunteerCity: "Islamabad",
-    })).toBe("Lahore");
-    expect(resolveHourCity({
-      chapterCity: null,
-      opportunityCity: "Lahore, Karachi",
-      volunteerCity: "Islamabad",
-    })).toBe("Islamabad");
-    expect(resolveHourCity({
-      chapterCity: "  ",
-      opportunityCity: "Multan",
-      volunteerCity: "Lahore",
-    })).toBe("Multan");
-  });
-
-  it("builds a City Lead's cities from chapter assignments and ignores a deactivated role", () => {
+  it("builds city and chapter coverage from assignments and ignores a deactivated role", () => {
     const chapters = [
       { id: "ch-lhr", city: "Lahore" },
       { id: "ch-khi", city: "Karachi" },
     ];
     const roles = [
-      { id: "role-city", name: ROLE_CITY_LEAD },
-      { id: "role-chapter", name: ROLE_CHAPTER_LEAD },
+      { id: "role-city", name: ROLE_CITY_LEAD, moduleKey: MODULE_YOUTH_REPUBLIC },
+      { id: "role-chapter", name: ROLE_CHAPTER_LEAD, moduleKey: MODULE_YOUTH_REPUBLIC },
+      { id: "role-org", name: ROLE_ORG_ADMIN, moduleKey: MODULE_YOUTH_REPUBLIC },
+      { id: "role-other", name: ROLE_ORG_ADMIN, moduleKey: "other-module" },
     ];
     const active = approvalPersonFromRecords(
       { id: "staff-1", email: "City@YouthRepublic.org", platformOwner: false, status: "active" },
-      [{ staffId: "staff-1", orgTier: "admin" }],
+      [{ staffId: "staff-1", orgTier: ORG_TIER_ADMIN }],
       [
         { staffId: "staff-1", roleId: "role-city", scopeKind: "chapter", chapterId: "ch-lhr" },
         { staffId: "staff-1", roleId: "role-city", scopeKind: "chapter", chapterId: "ch-khi" },
@@ -173,7 +221,9 @@ describe("hours approval hierarchy", () => {
     );
     expect(active.roleNames.sort()).toEqual([ROLE_CHAPTER_LEAD, ROLE_CITY_LEAD].sort());
     expect(active.cityLeadCities).toEqual(["Lahore", "Karachi"]);
-    expect(active.orgTier).toBe("admin");
+    expect(active.chapterLeadChapters).toEqual(["ch-lhr"]);
+    expect(active.hasYouthRepublicAccess).toBe(true);
+    expect(highestChainRole(active)).toBe(ROLE_ORG_ADMIN);
 
     const orgWide = approvalPersonFromRecords(
       { id: "staff-1", email: "city@youthrepublic.org", platformOwner: false, status: "active" },
@@ -184,6 +234,16 @@ describe("hours approval hierarchy", () => {
     );
     expect(orgWide.cityLeadCities).toBeNull();
 
+    const otherModule = approvalPersonFromRecords(
+      { id: "staff-2", email: "other@youthrepublic.org", platformOwner: false, status: "active" },
+      [{ staffId: "staff-2", orgTier: ORG_TIER_ADMIN }],
+      [{ staffId: "staff-2", roleId: "role-other", scopeKind: "org_wide", chapterId: null }],
+      roles,
+      chapters,
+    );
+    expect(otherModule.hasYouthRepublicAccess).toBe(false);
+    expect(highestChainRole(otherModule)).toBeNull();
+
     const deactivated = approvalPersonFromRecords(
       { id: "staff-1", email: "city@youthrepublic.org", platformOwner: true, status: "deactivated" },
       [{ staffId: "staff-1", orgTier: ORG_TIER_SUPER_ADMIN }],
@@ -193,5 +253,6 @@ describe("hours approval hierarchy", () => {
     );
     expect(deactivated.platformOwner).toBe(false);
     expect(deactivated.roleNames).toEqual([]);
+    expect(deactivated.hasYouthRepublicAccess).toBe(false);
   });
 });

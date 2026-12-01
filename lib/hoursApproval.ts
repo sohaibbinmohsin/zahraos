@@ -1,25 +1,30 @@
-// Who may approve logged hours.
+// Who may approve logged hours. Each person is approved by the role directly above them:
 //
-// Catalog role names are "Super Admin", "City Lead", and "Chapter Lead".
-// Super Admin is also the staff_org_roles.org_tier value "super_admin".
-// Platform Owner is staff.platform_owner, not a catalog role.
-// A volunteer who logs hours under a chapter and holds none of those is
-// approved by the City Lead. No separate role key is stored for them.
+//   Platform Owner
+//   Super Admin          ("Super Admin", or staff_org_roles.org_tier "super_admin")
+//   Org Admin            ("Org Admin" on the youth-republic module, or org_tier "admin"
+//                         when that person also has youth-republic module access)
+//   City Lead            ("City Lead")
+//   Chapter Lead         ("Chapter Lead")
+//   everyone else        general volunteers and any other role; they cannot approve hours
 //
-// The highest role the logger holds picks the approver:
-//   platform owner  → nobody (the chain stops; they cannot approve themselves)
-//   Super Admin     → Platform Owner
-//   City Lead       → Super Admin
-//   Chapter Lead, or a volunteer with none of these → City Lead of that city
+// Platform Owner is staff.platform_owner, not a catalog role. The chain stops there:
+// nobody approves a Platform Owner's hours, including another Platform Owner.
+// A person never approves their own hours. When someone holds more than one of
+// these roles, the highest one decides who approves them.
 
 export const ROLE_SUPER_ADMIN = "Super Admin";
+export const ROLE_ORG_ADMIN = "Org Admin";
 export const ROLE_CITY_LEAD = "City Lead";
 export const ROLE_CHAPTER_LEAD = "Chapter Lead";
 export const ORG_TIER_SUPER_ADMIN = "super_admin";
+export const ORG_TIER_ADMIN = "admin";
+export const MODULE_YOUTH_REPUBLIC = "youth-republic";
 
 export type ChainRole =
   | "platform_owner"
   | typeof ROLE_SUPER_ADMIN
+  | typeof ROLE_ORG_ADMIN
   | typeof ROLE_CITY_LEAD
   | typeof ROLE_CHAPTER_LEAD;
 
@@ -28,8 +33,16 @@ export interface ApprovalPerson {
   platformOwner: boolean;
   orgTier: string | null;
   roleNames: string[];
+  hasYouthRepublicAccess: boolean;
   /** null means every city (org-wide City Lead). An empty list covers none. */
   cityLeadCities: string[] | null;
+  /** null means every chapter (org-wide Chapter Lead). An empty list covers none. */
+  chapterLeadChapters: string[] | null;
+}
+
+export interface HourLocation {
+  chapterId: string | null;
+  city: string | null;
 }
 
 export interface StaffApprovalRow {
@@ -54,6 +67,7 @@ export interface AssignmentRow {
 export interface RoleNameRow {
   id: string;
   name: string;
+  moduleKey: string | null;
 }
 
 export interface ChapterCityRow {
@@ -71,15 +85,26 @@ export function normalizeCity(city: string | null | undefined): string | null {
   return value ? value : null;
 }
 
+export function isOrgAdminWithYouthRepublicAccess(person: {
+  orgTier: string | null;
+  roleNames: readonly string[];
+  hasYouthRepublicAccess: boolean;
+}): boolean {
+  if (!person.hasYouthRepublicAccess) return false;
+  return person.orgTier === ORG_TIER_ADMIN || person.roleNames.includes(ROLE_ORG_ADMIN);
+}
+
 export function highestChainRole(person: {
   platformOwner: boolean;
   orgTier: string | null;
   roleNames: readonly string[];
+  hasYouthRepublicAccess: boolean;
 }): ChainRole | null {
   if (person.platformOwner) return "platform_owner";
   if (person.orgTier === ORG_TIER_SUPER_ADMIN || person.roleNames.includes(ROLE_SUPER_ADMIN)) {
     return ROLE_SUPER_ADMIN;
   }
+  if (isOrgAdminWithYouthRepublicAccess(person)) return ROLE_ORG_ADMIN;
   if (person.roleNames.includes(ROLE_CITY_LEAD)) return ROLE_CITY_LEAD;
   if (person.roleNames.includes(ROLE_CHAPTER_LEAD)) return ROLE_CHAPTER_LEAD;
   return null;
@@ -88,31 +113,42 @@ export function highestChainRole(person: {
 export function requiredApprover(logger: ChainRole | null): ChainRole | null {
   if (logger === "platform_owner") return null;
   if (logger === ROLE_SUPER_ADMIN) return "platform_owner";
-  if (logger === ROLE_CITY_LEAD) return ROLE_SUPER_ADMIN;
-  return ROLE_CITY_LEAD;
+  if (logger === ROLE_ORG_ADMIN) return ROLE_SUPER_ADMIN;
+  if (logger === ROLE_CITY_LEAD) return ROLE_ORG_ADMIN;
+  if (logger === ROLE_CHAPTER_LEAD) return ROLE_CITY_LEAD;
+  return ROLE_CHAPTER_LEAD;
 }
 
 export function holdsApproverRole(
   caller: ApprovalPerson,
   required: ChainRole,
-  hourCity: string | null,
+  hour: HourLocation,
 ): boolean {
   if (required === "platform_owner") return caller.platformOwner;
   if (required === ROLE_SUPER_ADMIN) {
     return caller.orgTier === ORG_TIER_SUPER_ADMIN || caller.roleNames.includes(ROLE_SUPER_ADMIN);
   }
-  if (required !== ROLE_CITY_LEAD) return false;
-  if (!caller.roleNames.includes(ROLE_CITY_LEAD)) return false;
-  if (caller.cityLeadCities === null) return true;
-  const city = normalizeCity(hourCity);
-  if (!city) return false;
-  return caller.cityLeadCities.some((entry) => normalizeCity(entry) === city);
+  if (required === ROLE_ORG_ADMIN) return isOrgAdminWithYouthRepublicAccess(caller);
+  if (required === ROLE_CITY_LEAD) {
+    if (!caller.roleNames.includes(ROLE_CITY_LEAD)) return false;
+    if (caller.cityLeadCities === null) return true;
+    const city = normalizeCity(hour.city);
+    if (!city) return false;
+    return caller.cityLeadCities.some((entry) => normalizeCity(entry) === city);
+  }
+  if (required === ROLE_CHAPTER_LEAD) {
+    if (!caller.roleNames.includes(ROLE_CHAPTER_LEAD)) return false;
+    if (caller.chapterLeadChapters === null) return true;
+    if (!hour.chapterId) return false;
+    return caller.chapterLeadChapters.includes(hour.chapterId);
+  }
+  return false;
 }
 
 export function canApproveLoggedHours(
   caller: ApprovalPerson,
   logger: ApprovalPerson,
-  hourCity: string | null,
+  hour: HourLocation,
 ): boolean {
   const callerEmail = normalizeEmail(caller.email);
   const loggerEmail = normalizeEmail(logger.email);
@@ -120,20 +156,7 @@ export function canApproveLoggedHours(
   if (callerEmail === loggerEmail) return false;
   const required = requiredApprover(highestChainRole(logger));
   if (!required) return false;
-  return holdsApproverRole(caller, required, hourCity);
-}
-
-export function resolveHourCity(input: {
-  chapterCity: string | null;
-  opportunityCity: string | null;
-  volunteerCity: string | null;
-}): string | null {
-  const chapter = input.chapterCity?.trim();
-  if (chapter) return chapter;
-  const opportunity = input.opportunityCity?.trim();
-  if (opportunity && !opportunity.includes(",")) return opportunity;
-  const volunteer = input.volunteerCity?.trim();
-  return volunteer || null;
+  return holdsApproverRole(caller, required, hour);
 }
 
 export function volunteerLogger(email: string | null): ApprovalPerson {
@@ -142,8 +165,21 @@ export function volunteerLogger(email: string | null): ApprovalPerson {
     platformOwner: false,
     orgTier: null,
     roleNames: [],
+    hasYouthRepublicAccess: false,
     cityLeadCities: [],
+    chapterLeadChapters: [],
   };
+}
+
+function scopedChapterIds(assignments: readonly AssignmentRow[], roleIds: ReadonlySet<string>): string[] | null {
+  const mine = assignments.filter((row) => roleIds.has(row.roleId));
+  if (mine.some((row) => row.scopeKind === "org_wide")) return null;
+  const ids: string[] = [];
+  for (const row of mine) {
+    if (!row.chapterId || ids.includes(row.chapterId)) continue;
+    ids.push(row.chapterId);
+  }
+  return ids;
 }
 
 export function approvalPersonFromRecords(
@@ -160,18 +196,23 @@ export function approvalPersonFromRecords(
   const mine = assignments.filter((row) => row.staffId === staff.id);
   const roleNames = [...new Set(mine.map((row) => roleNameById.get(row.roleId)).filter((name): name is string => Boolean(name)))];
   const orgTier = orgRoles.find((row) => row.staffId === staff.id)?.orgTier ?? null;
+  const hasYouthRepublicAccess = mine.some((row) => {
+    const role = roles.find((candidate) => candidate.id === row.roleId);
+    return role?.moduleKey === MODULE_YOUTH_REPUBLIC;
+  });
 
-  const cityLeadRoleIds = new Set(roles.filter((role) => role.name === ROLE_CITY_LEAD).map((role) => role.id));
-  const cityLeadAssignments = mine.filter((row) => cityLeadRoleIds.has(row.roleId));
+  const roleIdsNamed = (name: string) => new Set(roles.filter((role) => role.name === name).map((role) => role.id));
+  const cityLeadChapters = scopedChapterIds(mine, roleIdsNamed(ROLE_CITY_LEAD));
+  const chapterLeadChapters = scopedChapterIds(mine, roleIdsNamed(ROLE_CHAPTER_LEAD));
+
   let cityLeadCities: string[] | null = [];
-  if (cityLeadAssignments.some((row) => row.scopeKind === "org_wide")) {
+  if (cityLeadChapters === null) {
     cityLeadCities = null;
   } else {
     const chapterCity = new Map(chapters.map((chapter) => [chapter.id, chapter.city]));
     const cities: string[] = [];
-    for (const row of cityLeadAssignments) {
-      if (!row.chapterId) continue;
-      const city = chapterCity.get(row.chapterId)?.trim();
+    for (const chapterId of cityLeadChapters) {
+      const city = chapterCity.get(chapterId)?.trim();
       if (!city) continue;
       if (cities.some((entry) => normalizeCity(entry) === normalizeCity(city))) continue;
       cities.push(city);
@@ -184,6 +225,8 @@ export function approvalPersonFromRecords(
     platformOwner: staff.platformOwner,
     orgTier,
     roleNames,
+    hasYouthRepublicAccess,
     cityLeadCities,
+    chapterLeadChapters,
   };
 }

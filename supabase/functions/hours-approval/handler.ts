@@ -3,7 +3,6 @@ import {
   approvalPersonFromRecords,
   canApproveLoggedHours,
   normalizeEmail,
-  resolveHourCity,
   volunteerLogger,
   type ApprovalPerson,
   type AssignmentRow,
@@ -34,8 +33,6 @@ interface RemoteHour {
   id: string;
   volunteerEmail: string | null;
   chapterId: string | null;
-  opportunityCity: string | null;
-  volunteerCity: string | null;
 }
 
 interface Reviewer {
@@ -45,6 +42,12 @@ interface Reviewer {
 
 function asText(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
+}
+
+function moduleKeyOf(value: unknown): string | null {
+  const row = Array.isArray(value) ? value[0] : value;
+  if (!row || typeof row !== "object" || !("key" in row)) return null;
+  return asText((row as { key: unknown }).key);
 }
 
 export async function reviewerForDecision(req: Request, session: Reviewer): Promise<Reviewer> {
@@ -91,13 +94,16 @@ export async function reviewHoursApproval(
     const hour = hours.find((row) => row.id === id);
     if (!hour) return { id, canApprove: false };
     const logger = loggerFor(directory, hour.volunteerEmail);
-    const chapterCity = hour.chapterId ? directory.chapters.find((chapter) => chapter.id === hour.chapterId)?.city ?? null : null;
-    const city = resolveHourCity({
-      chapterCity,
-      opportunityCity: hour.opportunityCity,
-      volunteerCity: hour.volunteerCity,
-    });
-    return { id, canApprove: canApproveLoggedHours(caller, logger, city) };
+    const chapter = hour.chapterId
+      ? directory.chapters.find((row) => row.id === hour.chapterId) ?? null
+      : null;
+    return {
+      id,
+      canApprove: canApproveLoggedHours(caller, logger, {
+        chapterId: hour.chapterId,
+        city: chapter?.city ?? null,
+      }),
+    };
   });
 
   if (mode === "decide") return { decisions };
@@ -152,8 +158,6 @@ async function loadHours(
     id: String(row.id),
     volunteerEmail: asText(row.volunteerEmail),
     chapterId: asText(row.chapterId),
-    opportunityCity: asText(row.opportunityCity),
-    volunteerCity: asText(row.volunteerCity),
   }));
 }
 
@@ -214,9 +218,13 @@ async function loadDirectory(
   const roleIds = [...new Set(assignments.map((row) => row.role_id))];
   let roles: RoleNameRow[] = [];
   if (roleIds.length > 0) {
-    const { data, error } = await supabase.from("roles").select("id, name").in("id", roleIds);
+    const { data, error } = await supabase.from("roles").select("id, name, modules(key)").in("id", roleIds);
     if (error) throw error;
-    roles = (data ?? []).map((row) => ({ id: row.id as string, name: row.name as string }));
+    roles = (data ?? []).map((row) => ({
+      id: row.id as string,
+      name: row.name as string,
+      moduleKey: moduleKeyOf(row.modules),
+    }));
   }
 
   const { data: chapterData, error: chapterError } = await supabase
