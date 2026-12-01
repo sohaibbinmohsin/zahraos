@@ -21,6 +21,8 @@ import { CardGridSkeleton } from "@/components/ui/skeletons";
 import { useStaffPermissions } from "@/components/shell/useStaffPermissions";
 import { AccessDeniedGate } from "@/components/shell/AccessDeniedGate";
 import { youthRepublicDriveUrl } from "@/lib/youthRepublicPublicUrl";
+import { DRIVE_NAME_MAX_LENGTH } from "@/lib/driveFormRules";
+import { cardCityLabel, parseDriveCities } from "@/lib/driveCities";
 
 type EditTarget = NonNullable<
   React.ComponentProps<typeof CreateOpportunityForm>["initialOpportunity"]
@@ -119,6 +121,31 @@ function publishBlockers(d: OpportunityDetail): string[] {
   if (!d.whatToBring?.length) missing.push("at least one what-to-bring item");
   if (!d.applicationForm?.fields?.length) missing.push("at least one application question (Step 2)");
   return missing;
+}
+
+const LIVE_PILL_STYLE = {
+  display: "inline-block",
+  verticalAlign: "middle",
+  marginLeft: "0.45rem",
+  padding: "0.1rem 0.5rem",
+  borderRadius: "9999px",
+  backgroundColor: "var(--brand)",
+  color: "var(--on-brand)",
+  fontFamily: "var(--font-body, system-ui, -apple-system, sans-serif)",
+  fontSize: "0.6875rem",
+  fontWeight: 700,
+  letterSpacing: "0.02em",
+  textTransform: "none",
+  lineHeight: "1.25",
+  whiteSpace: "nowrap",
+} as const;
+
+function LivePill({ reserve = false }: { reserve?: boolean }) {
+  return (
+    <span className="live-pill" style={LIVE_PILL_STYLE} title={reserve ? undefined : "Drive in progress"}>
+      Live
+    </span>
+  );
 }
 
 function drivesLoadErrorMessage(err: unknown): string {
@@ -434,9 +461,6 @@ export default function YouthRepublicDrivesPage() {
       ) : (
         <div className="opp-grid">
           {filteredOpportunities.map((opp) => {
-            const cap = opp.capacity ?? null;
-            const filled = opp.filledCount;
-            const percent = cap && cap > 0 ? Math.min(100, Math.round((filled / cap) * 100)) : 0;
             const dateRange = fmtDateRange(opp.activityStartAt, opp.activityEndAt);
             const archived = Boolean(opp.deactivatedAt);
             const isDraft = opp.computedStatus === "draft";
@@ -491,43 +515,21 @@ export default function YouthRepublicDrivesPage() {
                   </div>
 
                   <div className="opp-title">
-                    <span className="opp-title-text">{opp.name}</span>
-                    {running && (
-                      <span
-                        className="live-pill"
-                        style={{
-                          display: "inline-block",
-                          verticalAlign: "middle",
-                          marginLeft: "0.45rem",
-                          padding: "0.1rem 0.5rem",
-                          borderRadius: "9999px",
-                          backgroundColor: "var(--brand)",
-                          color: "var(--on-brand)",
-                          fontFamily: "var(--font-body, system-ui, -apple-system, sans-serif)",
-                          fontSize: "0.6875rem",
-                          fontWeight: 700,
-                          letterSpacing: "0.02em",
-                          textTransform: "none",
-                          lineHeight: "1.25",
-                          whiteSpace: "nowrap",
-                        }}
-                        title="Drive in progress"
-                      >
-                        Live
-                      </span>
-                    )}
+                    <span className="opp-title-text">
+                      {opp.name}
+                      {running && <LivePill />}
+                    </span>
+                    {/* Same width as the visible title, so every card is as tall as an
+                        80-character name (the form maximum) plus the Live tag. */}
+                    <span
+                      className="opp-title-reserve"
+                      aria-hidden="true"
+                      data-title-max={DRIVE_NAME_MAX_LENGTH}
+                    >
+                      {"W".repeat(DRIVE_NAME_MAX_LENGTH)}
+                      <LivePill reserve />
+                    </span>
                   </div>
-
-                  {!archived && !isDraft && cap != null && (
-                    <div className="opp-capacity">
-                      <div className="opp-capacity-label">
-                        Capacity: {`${filled} / ${cap}`}
-                      </div>
-                      <div className="opp-capacity-bar" aria-hidden="true">
-                        <div className="opp-capacity-fill" style={{ width: `${percent}%` }} />
-                      </div>
-                    </div>
-                  )}
 
                   <div className="opp-meta-row">
                     <div className="opp-meta-item">
@@ -537,7 +539,11 @@ export default function YouthRepublicDrivesPage() {
                           <circle cx="12" cy="10" r="3" />
                         </svg>
                       </span>
-                      <span>{opp.online ? "Online" : (opp.city || "Lahore")}</span>
+                      <span>
+                        {opp.online
+                          ? "Online"
+                          : (cardCityLabel(parseDriveCities(opp.city)) || "Lahore")}
+                      </span>
                     </div>
                     <div className="opp-meta-item">
                       <span className="icon-svg">

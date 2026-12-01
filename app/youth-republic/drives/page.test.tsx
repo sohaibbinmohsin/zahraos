@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { render, screen, waitFor, within } from "@testing-library/react";
+import { DRIVE_NAME_MAX_LENGTH } from "@/lib/driveFormRules";
 import { SWRConfig } from "swr";
 import { renderWithSwr } from "@/tests/renderWithSwr";
 import userEvent from "@testing-library/user-event";
@@ -314,8 +315,9 @@ describe("YouthRepublicOpportunitiesPage", () => {
     renderWithSwr(<YouthRepublicOpportunitiesPage />);
     await screen.findByText("Live Drive Closed Apps");
 
-    // Live drive has Live pill
-    expect(screen.getByText("Live")).toBeInTheDocument();
+    // Live drive has a visible Live pill. The title reserve repeats the word
+    // only so the card stays tall enough for a max-length name plus the tag.
+    expect(screen.getByTitle("Drive in progress")).toHaveTextContent("Live");
 
     // Select Applications closed status filter
     const trigger = screen.getByRole("combobox", { name: "Filter by status" });
@@ -392,24 +394,71 @@ describe("YouthRepublicOpportunitiesPage", () => {
     expect(screen.getByDisplayValue("PKR 50,000")).toBeInTheDocument();
   });
 
-  it("shows capacity under the title, and edit, share, and view applicants in the footer", async () => {
+  it("shows the title above the location, with edit, share, and view applicants in the footer", async () => {
     renderWithSwr(<YouthRepublicOpportunitiesPage />);
     const card = (await screen.findByText("Beach Cleanup")).closest(".opp-card") as HTMLElement;
     const title = within(card).getByText("Beach Cleanup");
-    const capacity = within(card).getByText("Capacity: 3 / 20");
     const location = within(card).getByText("Karachi");
-    expect(title.compareDocumentPosition(capacity) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(capacity.compareDocumentPosition(location) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(capacity.closest(".opp-capacity")).toBeTruthy();
-    expect((card.querySelector(".opp-capacity-fill") as HTMLElement).style.width).toBe("15%");
+    expect(title.compareDocumentPosition(location) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(card.querySelector(".opp-capacity")).toBeNull();
+    expect(within(card).queryByText(/Capacity:/i)).not.toBeInTheDocument();
 
     const footer = card.querySelector(".opp-footer") as HTMLElement;
-    expect(footer.contains(capacity)).toBe(false);
     expect(within(footer).getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(within(footer).getByRole("button", { name: "Share" })).toBeInTheDocument();
     expect(within(footer).getByRole("link", { name: /View Applicants/i })).toBeInTheDocument();
     expect(within(footer).queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
     expect(cardActionLabels("Beach Cleanup")).toEqual(["Edit", "Share", "View Applicants"]);
+  });
+
+  it("shows two cities with commas and a Multiple cities tag from the third", async () => {
+    vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+      opportunities: [
+        {
+          id: "opp-two",
+          name: "Two City Drive",
+          orgName: "Green Org",
+          orgLogoUrl: null,
+          type: "community",
+          city: "Lahore, Karachi",
+          online: false,
+          computedStatus: "open",
+          description: "Two",
+          capacity: 10,
+          filledCount: 1,
+          applicationDeadline: null,
+          activityStartAt: null,
+          activityEndAt: null,
+          deactivatedAt: null,
+        },
+        {
+          id: "opp-many",
+          name: "Ramazan Dastarkhawan",
+          orgName: "Green Org",
+          orgLogoUrl: null,
+          type: "community",
+          city: "Lahore, Karachi, Islamabad",
+          online: false,
+          computedStatus: "open",
+          description: "Many",
+          capacity: 40,
+          filledCount: 4,
+          applicationDeadline: null,
+          activityStartAt: null,
+          activityEndAt: null,
+          deactivatedAt: null,
+        },
+      ],
+      total: 2,
+      facets: { cities: [], orgs: [] },
+    });
+
+    renderWithSwr(<YouthRepublicOpportunitiesPage />);
+    const two = (await screen.findByText("Two City Drive")).closest(".opp-card") as HTMLElement;
+    const many = screen.getByText("Ramazan Dastarkhawan").closest(".opp-card") as HTMLElement;
+    expect(within(two).getByText("Lahore, Karachi")).toBeInTheDocument();
+    expect(within(many).getByText("Multiple cities")).toBeInTheDocument();
+    expect(within(many).queryByText("Lahore, Karachi, Islamabad")).not.toBeInTheDocument();
   });
 
   it("puts Share after Edit and the dark action at the right end of every card", async () => {
@@ -520,16 +569,79 @@ describe("YouthRepublicOpportunitiesPage", () => {
     }
   });
 
-  it("does not reserve an empty band under the drive title", () => {
+  it("drops the capacity bar and gives every card one height that fits a max-length title", async () => {
+    const maxTitle = "M".repeat(DRIVE_NAME_MAX_LENGTH);
+    vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+      opportunities: [
+        {
+          id: "opp-short",
+          name: "Beach Cleanup",
+          orgName: "Green Org",
+          orgLogoUrl: null,
+          type: "environment",
+          city: "Karachi",
+          online: false,
+          computedStatus: "open",
+          description: "Short title",
+          capacity: 20,
+          filledCount: 3,
+          applicationDeadline: null,
+          activityStartAt: null,
+          activityEndAt: null,
+          deactivatedAt: null,
+        },
+        {
+          id: "opp-long",
+          name: maxTitle,
+          orgName: "Green Org",
+          orgLogoUrl: null,
+          type: "community",
+          city: "Lahore",
+          online: false,
+          computedStatus: "in_progress",
+          description: "Max title",
+          capacity: 8,
+          filledCount: 8,
+          applicationDeadline: "2099-01-01T00:00:00Z",
+          activityStartAt: "2026-06-01T00:00:00Z",
+          activityEndAt: "2026-06-30T00:00:00Z",
+          deactivatedAt: null,
+        },
+      ],
+      total: 2,
+      facets: { cities: [], orgs: [] },
+    });
+
+    renderWithSwr(<YouthRepublicOpportunitiesPage />);
+    const shortCard = (await screen.findByText("Beach Cleanup")).closest(".opp-card") as HTMLElement;
+    const longCard = screen.getByText(maxTitle).closest(".opp-card") as HTMLElement;
+
+    expect(screen.queryByText(/Capacity:/i)).not.toBeInTheDocument();
+    expect(document.querySelector(".opp-capacity")).toBeNull();
+
+    for (const card of [shortCard, longCard]) {
+      const reserve = card.querySelector(".opp-title-reserve");
+      expect(reserve).not.toBeNull();
+      expect(reserve).toHaveAttribute("aria-hidden", "true");
+      expect(reserve).toHaveAttribute("data-title-max", String(DRIVE_NAME_MAX_LENGTH));
+      expect(reserve!.textContent ?? "").toContain("W".repeat(DRIVE_NAME_MAX_LENGTH));
+      expect(card.querySelector(".opp-title")).not.toHaveClass(/line-clamp|truncate/);
+    }
+    expect(longCard.querySelector(".opp-title-text")?.textContent).toContain(maxTitle);
+
     const css = readFileSync(path.join(process.cwd(), "app/globals.css"), "utf8");
-    const card = css.match(/\.opp-card \{[^}]+\}/)?.[0] ?? "";
-    const meta = css.match(/\.opp-meta-row \{[^}]+\}/)?.[0] ?? "";
-    const grid = css.match(/\.opp-grid \{[^}]+\}/)?.[0] ?? "";
-    expect(card).toMatch(/height:\s*auto/);
-    expect(card).not.toMatch(/264px/);
-    expect(card).toMatch(/justify-content:\s*flex-start/);
-    expect(meta).not.toMatch(/margin-top:\s*auto/);
-    expect(grid).toMatch(/align-items:\s*start/);
+    const cardCss = css.match(/\.opp-card \{[^}]+\}/)?.[0] ?? "";
+    const titleCss = css.match(/\.opp-title \{[^}]+\}/)?.[0] ?? "";
+    const titleSlotCss = css.match(/\.opp-title-text,\s*\.opp-title-reserve \{[^}]+\}/)?.[0] ?? "";
+    const gridCss = css.match(/\.opp-grid \{[^}]+\}/)?.[0] ?? "";
+    expect(gridCss).toMatch(/align-items:\s*stretch/);
+    expect(cardCss).toMatch(/height:\s*100%/);
+    expect(cardCss).not.toMatch(/overflow:\s*hidden/);
+    expect(titleCss).toMatch(/display:\s*grid/);
+    expect(titleCss).toMatch(/overflow:\s*visible/);
+    expect(titleCss).not.toMatch(/line-clamp|text-overflow:\s*ellipsis/);
+    expect(titleSlotCss).toMatch(/grid-area:\s*1\s*\/\s*1/);
+    expect(titleSlotCss).toMatch(/overflow-wrap:\s*break-word/);
   });
 
   it("shows only restore and delete buttons when an opportunity is archived", async () => {

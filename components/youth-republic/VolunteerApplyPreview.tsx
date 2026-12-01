@@ -1,6 +1,7 @@
 "use client";
 
 import type { FieldDef, FormDefinition } from "@/lib/forms";
+import { driveCityDetailLabel, parseDriveCities } from "@/lib/driveCities";
 
 /**
  * Renders an opportunity + its application form exactly as a volunteer sees it
@@ -206,7 +207,7 @@ export function VolunteerApplyPreview({
         <dl className="facts">
           <dt>Type</dt>
           <dd>{TYPE_LABEL[opportunity.type] ?? opportunity.type}</dd>
-          <dt>Location</dt>
+          <dt>{driveCityDetailLabel(parseDriveCities(opportunity.city).length)}</dt>
           <dd>{opportunity.isOnline ? "Online" : (opportunity.city || "—")}</dd>
           {!opportunity.isOnline && opportunity.venue && (
             <>

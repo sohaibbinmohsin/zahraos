@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { createOpportunity, updateOpportunity, type CreateOpportunityPayload } from "@/lib/youthRepublicFunctions";
 import { listChapters, type ChapterRow } from "@/lib/platformFunctions";
 import { VolunteerApplyPreview } from "@/components/youth-republic/VolunteerApplyPreview";
-import { CityCombobox } from "@/components/youth-republic/CityCombobox";
+import { CityMultiSelect } from "@/components/youth-republic/CityCombobox";
+import { joinDriveCities, parseDriveCities } from "@/lib/driveCities";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import type { FormDefinition, FieldDef, FieldType } from "@/lib/forms";
 import { useToast } from "@/components/shell/ToastContext";
@@ -12,6 +13,15 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { LoadingButton } from "@/components/ui/LoadingButton";
 import { useStaffClaims } from "@/components/shell/AppShell";
 import { CoverImageUpload } from "@/components/youth-republic/CoverImageUpload";
+import {
+  DRIVE_NAME_MAX_LENGTH,
+  PROFILE_REPEAT_HINT,
+  VENUE_ONLINE_HINT,
+  driveDateOrderErrors,
+  questionRepeatsVolunteerProfile,
+  venueTypedAsOnline,
+  type DriveDateField,
+} from "@/lib/driveFormRules";
 
 interface CreateOpportunityFormProps {
   organizationId: string;
@@ -67,6 +77,8 @@ const DELIVERY_FORMAT_OPTIONS: SelectOption[] = [
 
 const FIELD_TYPE_OPTIONS: SelectOption[] = [
   { value: "short_text", label: "Short Answer" },
+  { value: "email", label: "Email" },
+  { value: "phone", label: "Phone" },
   { value: "long_text", label: "Paragraph / Long Text" },
   { value: "select", label: "Dropdown Choice" },
   { value: "multiselect", label: "Multiple Choice (Checkboxes)" },
@@ -175,10 +187,13 @@ export function CreateOpportunityForm({
   // Step 1: Specs
   const [name, setName] = useState(initialOpportunity?.name ?? "");
   const [type, setType] = useState(initialOpportunity?.type ?? "environment");
-  const [city, setCity] = useState(
-    initialOpportunity?.city ??
-      (initialOpportunity?.location ? initialOpportunity.location.split(" · ")[0] : "")
+  const [cities, setCities] = useState<string[]>(() =>
+    parseDriveCities(
+      initialOpportunity?.city ??
+        (initialOpportunity?.location ? initialOpportunity.location.split(" · ")[0] : ""),
+    ),
   );
+  const cityValue = joinDriveCities(cities);
   const [venue, setVenue] = useState(
     initialOpportunity?.venue ??
       (initialOpportunity?.location && initialOpportunity.location.includes(" · ")
@@ -193,6 +208,7 @@ export function CreateOpportunityForm({
   const [applicationDeadline, setApplicationDeadline] = useState(toDateInput(initialOpportunity?.applicationDeadline));
   const [activityStartAt, setActivityStartAt] = useState(toDateInput(initialOpportunity?.activityStartAt));
   const [activityEndAt, setActivityEndAt] = useState(toDateInput(initialOpportunity?.activityEndAt));
+  const [editedDateField, setEditedDateField] = useState<DriveDateField | null>(null);
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(
     initialOpportunity?.coverImageUrl ?? null
   );
@@ -366,6 +382,19 @@ export function CreateOpportunityForm({
     }
   }
 
+  const dateErrors = driveDateOrderErrors(
+    { applicationOpenAt, applicationDeadline, activityStartAt, activityEndAt },
+    editedDateField,
+  );
+
+  function setDriveDate(field: DriveDateField, value: string) {
+    setEditedDateField(field);
+    if (field === "applicationOpenAt") setApplicationOpenAt(value);
+    else if (field === "applicationDeadline") setApplicationDeadline(value);
+    else if (field === "activityStartAt") setActivityStartAt(value);
+    else setActivityEndAt(value);
+  }
+
   async function handleSave(isDraft: boolean = false) {
     setError(null);
     if (!name.trim()) {
@@ -373,8 +402,13 @@ export function CreateOpportunityForm({
       setCurrentStep(1);
       return;
     }
-    if (name.trim().length > 80) {
-      setError("Drive name cannot exceed 80 characters");
+    if (name.trim().length > DRIVE_NAME_MAX_LENGTH) {
+      setError(`Drive name cannot exceed ${DRIVE_NAME_MAX_LENGTH} characters`);
+      setCurrentStep(1);
+      return;
+    }
+    if (Object.keys(dateErrors).length > 0) {
+      setError("Fix the drive dates before saving.");
       setCurrentStep(1);
       return;
     }
@@ -397,7 +431,7 @@ export function CreateOpportunityForm({
       const step1Incomplete =
         !name.trim() ||
         (isChapterScoped && !chapterId) ||
-        (!isOnline && !city.trim()) ||
+        (!isOnline && cities.length === 0) ||
         (capacity !== undefined && Number(capacity) < 1) ||
         !applicationOpenAt || !applicationDeadline || !activityStartAt ||
         !description.trim() || !about.trim() ||
@@ -425,8 +459,8 @@ export function CreateOpportunityForm({
       const isoOrUndef = (d: string) => (d ? new Date(d).toISOString() : undefined);
       const common = {
         description: description.trim() || undefined,
-        location: isOnline ? null : ([city.trim(), venue.trim()].filter(Boolean).join(" · ") || null),
-        city: isOnline ? null : (city.trim() || null),
+        location: isOnline ? null : ([cityValue, venue.trim()].filter(Boolean).join(" · ") || null),
+        city: isOnline ? null : (cityValue || null),
         venue: isOnline ? null : (venue.trim() || null),
         isOnline: Boolean(isOnline),
         capacity: typeof capacity === "number" && capacity > 0 ? capacity : null,
@@ -499,7 +533,7 @@ export function CreateOpportunityForm({
   const step1Errors: Record<string, string> = {};
   if (!name.trim()) step1Errors.name = "Give the drive a name.";
   if (isChapterScoped && !chapterId) step1Errors.chapter = "Select a chapter.";
-  if (!isOnline && !city.trim()) step1Errors.city = "Select a city for an on-site drive.";
+  if (!isOnline && cities.length === 0) step1Errors.city = "Select a city for an on-site drive.";
   if (capacity !== undefined && Number(capacity) < 1) step1Errors.capacity = "Set a volunteer capacity of 1 or more.";
   if (!applicationOpenAt) step1Errors.applicationOpenAt = "Pick a date.";
   if (!applicationDeadline) step1Errors.applicationDeadline = "Pick a date.";
@@ -510,15 +544,24 @@ export function CreateOpportunityForm({
   if (nonEmptyLines(dutiesStr) === 0) step1Errors.duties = "List at least one duty.";
   if (nonEmptyLines(eligibilityStr) === 0) step1Errors.eligibility = "List at least one requirement.";
   if (nonEmptyLines(whatToBringStr) === 0) step1Errors.whatToBring = "List at least one item.";
-  const step1Valid = Object.keys(step1Errors).length === 0;
+  const step1Valid = Object.keys(step1Errors).length === 0 && Object.keys(dateErrors).length === 0;
 
-  const errClass = (key: string) => (showStep1Errors && step1Errors[key] ? " field-invalid" : "");
-  const fieldError = (key: string) =>
-    showStep1Errors && step1Errors[key] ? (
+  const errClass = (key: string) =>
+    (dateErrors[key as DriveDateField] || (showStep1Errors && step1Errors[key])) ? " field-invalid" : "";
+  const fieldError = (key: string) => {
+    const dateMessage = dateErrors[key as DriveDateField];
+    if (dateMessage) return <p className="text-xs text-red-600 mt-1">{dateMessage}</p>;
+    return showStep1Errors && step1Errors[key] ? (
       <p className="text-xs text-red-600 mt-1">{step1Errors[key]}</p>
     ) : null;
+  };
 
   function goToStep(target: 1 | 2 | 3) {
+    if (target > 1 && Object.keys(dateErrors).length > 0) {
+      setError("Fix the drive dates before continuing.");
+      setCurrentStep(1);
+      return;
+    }
     if (target > 1 && !step1Valid) {
       setShowStep1Errors(true);
       setError("Complete every field in Step 1 before continuing.");
@@ -617,14 +660,14 @@ export function CreateOpportunityForm({
                   Name
                 </label>
                 <span className="text-xs text-[var(--ink-3)] font-mono">
-                  {name.length}/80
+                  {name.length}/{DRIVE_NAME_MAX_LENGTH}
                 </span>
               </div>
               <input
                 id="oppName"
                 className={`form-input mt-1${errClass("name")}`}
                 value={name}
-                maxLength={80}
+                maxLength={DRIVE_NAME_MAX_LENGTH}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Ramadan Food Drive (Lahore Depot)"
                 required
@@ -698,12 +741,12 @@ export function CreateOpportunityForm({
               </div>
 
               <div className="form-group">
-                <label htmlFor="oppCity" className="form-label">City</label>
+                <label htmlFor="oppCity" className="form-label">Cities</label>
                 <div className={showStep1Errors && step1Errors.city ? "field-invalid" : undefined}>
-                  <CityCombobox
+                  <CityMultiSelect
                     id="oppCity"
-                    value={city}
-                    onChange={(c) => setCity(c)}
+                    values={cities}
+                    onChange={setCities}
                   />
                 </div>
                 {fieldError("city")}
@@ -717,7 +760,13 @@ export function CreateOpportunityForm({
                   value={venue}
                   onChange={(e) => setVenue(e.target.value)}
                   placeholder="e.g. Al-Hamra Hall / Sector F-7"
+                  aria-describedby={venueTypedAsOnline(venue) ? "oppVenueHint" : undefined}
                 />
+                {venueTypedAsOnline(venue) && (
+                  <p id="oppVenueHint" className="field-hint">
+                    {VENUE_ONLINE_HINT}
+                  </p>
+                )}
               </div>
 
               <div className="form-group">
@@ -764,7 +813,7 @@ export function CreateOpportunityForm({
                 type="date"
                 className={`form-input font-mono${errClass("applicationOpenAt")}`}
                 value={applicationOpenAt}
-                onChange={(e) => setApplicationOpenAt(e.target.value)}
+                onChange={(e) => setDriveDate("applicationOpenAt", e.target.value)}
               />
               {fieldError("applicationOpenAt")}
             </div>
@@ -775,7 +824,7 @@ export function CreateOpportunityForm({
                 type="date"
                 className={`form-input font-mono${errClass("applicationDeadline")}`}
                 value={applicationDeadline}
-                onChange={(e) => setApplicationDeadline(e.target.value)}
+                onChange={(e) => setDriveDate("applicationDeadline", e.target.value)}
               />
               {fieldError("applicationDeadline")}
             </div>
@@ -786,7 +835,7 @@ export function CreateOpportunityForm({
                 type="date"
                 className={`form-input font-mono${errClass("activityStartAt")}`}
                 value={activityStartAt}
-                onChange={(e) => setActivityStartAt(e.target.value)}
+                onChange={(e) => setDriveDate("activityStartAt", e.target.value)}
               />
               {fieldError("activityStartAt")}
             </div>
@@ -797,7 +846,7 @@ export function CreateOpportunityForm({
                 type="date"
                 className={`form-input font-mono${errClass("activityEndAt")}`}
                 value={activityEndAt}
-                onChange={(e) => setActivityEndAt(e.target.value)}
+                onChange={(e) => setDriveDate("activityEndAt", e.target.value)}
               />
               {fieldError("activityEndAt")}
             </div>
@@ -988,11 +1037,16 @@ export function CreateOpportunityForm({
 
                 <Select
                   className="w-48 text-xs font-semibold"
+                  aria-label={`Question ${idx + 1} type`}
                   value={field.type}
                   onChange={(v) => handleFieldChange(idx, { type: v as FieldType })}
                   options={FIELD_TYPE_OPTIONS}
                 />
               </div>
+
+              {questionRepeatsVolunteerProfile(field) && (
+                <p className="field-hint">{PROFILE_REPEAT_HINT}</p>
+              )}
 
               {/* Subtitle / Help text */}
               <input
@@ -1103,7 +1157,7 @@ export function CreateOpportunityForm({
               opportunity={{
                 name,
                 type,
-                city: isOnline ? undefined : (city || undefined),
+                city: isOnline ? undefined : (cityValue || undefined),
                 venue: isOnline ? undefined : (venue || undefined),
                 isOnline,
                 description: description || undefined,
