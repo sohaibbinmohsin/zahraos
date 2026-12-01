@@ -5,12 +5,20 @@ import { useSearchParams } from "next/navigation";
 import {
   listApplications,
   decideApplication,
+  getOpportunityDetail,
   type ApplicationListRow,
   type DecideApplicationPayload,
 } from "@/lib/youthRepublicFunctions";
+import {
+  activeChoiceFilters,
+  filterableChoiceFields,
+  applicationMatchesChoiceFilters,
+  type ChoiceFilterSelection,
+} from "@/lib/applicationAnswerFilters";
 import useSWR from "swr";
 import { useSelectedOrg, useShellStaffToken } from "@/components/shell/AppShell";
 import { ApplicationReviewDrawer } from "@/components/youth-republic/ApplicationReviewDrawer";
+import { ApplicationAnswerFilterDrawer } from "@/components/youth-republic/ApplicationAnswerFilterDrawer";
 import { useToast } from "@/components/shell/ToastContext";
 import { Select } from "@/components/ui/Select";
 import { ListPageSkeleton } from "@/components/ui/skeletons";
@@ -103,7 +111,25 @@ function ApplicationsContent() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("pending_review");
   const [driveFilter, setDriveFilter] = useState(opportunityIdParam ?? "all");
+  const [answerFilters, setAnswerFilters] = useState<ChoiceFilterSelection>({});
+  const [answerFilterOpen, setAnswerFilterOpen] = useState(false);
   const perms = useStaffPermissions();
+  const driveSelected = driveFilter !== "all";
+
+  function changeDrive(next: string) {
+    setDriveFilter(next);
+    setAnswerFilters({});
+    if (next === "all") setAnswerFilterOpen(false);
+  }
+
+  function setFieldFilter(fieldId: string, values: string[]) {
+    setAnswerFilters((current) => {
+      const next = { ...current };
+      if (values.length === 0) delete next[fieldId];
+      else next[fieldId] = values;
+      return next;
+    });
+  }
 
   // Cached per org; the drive/status filters are applied client-side so
   // switching them never refetches.
@@ -123,6 +149,18 @@ function ApplicationsContent() {
           "error",
         ),
     },
+  );
+
+  // The selected drive's form, so the answer filter lists that drive's
+  // single-choice and multiple-choice questions. Cleared with the drive.
+  const {
+    data: driveDetail,
+    error: driveFormError,
+    isLoading: driveFormLoading,
+  } = useSWR(
+    organizationId && staffToken && driveSelected ? ["opportunityForm", organizationId, driveFilter] : null,
+    () => getOpportunityDetail({ opportunityId: driveFilter }, staffToken!),
+    { shouldRetryOnError: false, revalidateOnFocus: false },
   );
 
   // Throws on failure so the review drawer can keep itself open; the table
@@ -171,6 +209,13 @@ function ApplicationsContent() {
       .map((a) => [a.opportunityId, a.opportunityName || "Untitled drive"] as [string, string]),
   ).entries()].sort((a, b) => a[1].localeCompare(b[1]));
 
+  const choiceFields = filterableChoiceFields(driveDetail?.applicationForm?.fields);
+  const choiceFilters = activeChoiceFilters(choiceFields, answerFilters);
+  const driveName =
+    driveDetail?.name ||
+    driveOptions.find(([id]) => id === driveFilter)?.[1] ||
+    "Selected drive";
+
   const filtered = applications.filter((a) => {
     const candidateName = a.applicantName || a.volunteerName || "";
     const volunteerCode = a.volunteerCode || "";
@@ -186,7 +231,8 @@ function ApplicationsContent() {
       a.status === statusFilter ||
       (statusFilter === "pending_review" && PENDING_STATUSES.includes(a.status));
     const matchesDrive = driveFilter === "all" || a.opportunityId === driveFilter;
-    return matchesSearch && matchesStatus && matchesDrive;
+    const matchesAnswers = applicationMatchesChoiceFilters(a.answers, choiceFilters);
+    return matchesSearch && matchesStatus && matchesDrive && matchesAnswers;
   });
 
   return (
@@ -204,15 +250,34 @@ function ApplicationsContent() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
-          <Select
-            aria-label="Filter by drive"
-            value={driveFilter}
-            onChange={setDriveFilter}
-            options={[
-              { value: "all", label: "All Drives" },
-              ...driveOptions.map(([id, nm]) => ({ value: id, label: nm })),
-            ]}
-          />
+          <div className="drive-filter-row">
+            <Select
+              aria-label="Filter by drive"
+              value={driveFilter}
+              onChange={changeDrive}
+              options={[
+                { value: "all", label: "All Drives" },
+                ...driveOptions.map(([id, nm]) => ({ value: id, label: nm })),
+              ]}
+            />
+            {driveSelected && (
+              <button
+                type="button"
+                className={`btn answer-filter-btn ${choiceFilters.length > 0 ? "btn-primary" : "btn-secondary"}`}
+                aria-label="Filter by answers"
+                aria-pressed={choiceFilters.length > 0}
+                title="Filter by answers"
+                onClick={() => setAnswerFilterOpen(true)}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+                </svg>
+                {choiceFilters.length > 0 && (
+                  <span className="text-xs font-semibold" aria-hidden="true">{choiceFilters.length}</span>
+                )}
+              </button>
+            )}
+          </div>
           <Select
             aria-label="Filter by status"
             value={statusFilter}
@@ -383,6 +448,17 @@ function ApplicationsContent() {
         onClose={() => setSelectedApp(null)}
         onDecide={handleDecide}
         canTriage={perms.canTriageApplications}
+      />
+      <ApplicationAnswerFilterDrawer
+        isOpen={answerFilterOpen && driveSelected}
+        onClose={() => setAnswerFilterOpen(false)}
+        driveName={driveName}
+        fields={driveFormLoading ? [] : choiceFields}
+        loading={Boolean(driveFormLoading)}
+        error={!driveDetail && driveFormError ? "Could not load this drive's form." : null}
+        selection={answerFilters}
+        onChange={setFieldFilter}
+        onClear={() => setAnswerFilters({})}
       />
     </div>
   );
