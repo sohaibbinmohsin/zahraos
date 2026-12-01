@@ -8,7 +8,7 @@ interface AdjustHoursDrawerProps {
   activityRow: ActivityListRow | null;
   isOpen: boolean;
   onClose: () => void;
-  onSave: (payload: VerifyHoursPayload) => Promise<void>;
+  onSave: (payload: Omit<VerifyHoursPayload, "approvalGrant">) => Promise<void>;
   canApprove?: boolean;
 }
 

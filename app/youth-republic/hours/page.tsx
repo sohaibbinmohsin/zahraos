@@ -10,7 +10,8 @@ import {
   type VerifyHoursPayload,
 } from "@/lib/youthRepublicFunctions";
 import useSWR from "swr";
-import { useSelectedOrg, useShellStaffToken } from "@/components/shell/AppShell";
+import { useSelectedOrg, useShellAccessToken, useShellStaffToken } from "@/components/shell/AppShell";
+import { decideHoursApproval, issueHoursApprovalGrant } from "@/lib/platformFunctions";
 import { BulkAssignHoursForm, type ParticipantOption } from "@/components/youth-republic/BulkAssignHoursForm";
 import { AdjustHoursDrawer } from "@/components/youth-republic/AdjustHoursDrawer";
 import { useToast } from "@/components/shell/ToastContext";
@@ -37,6 +38,7 @@ export default function YouthRepublicHoursPage() {
   const organizationId = useSelectedOrg();
   const { showToast } = useToast();
   const staffToken = useShellStaffToken();
+  const accessToken = useShellAccessToken();
   const perms = useStaffPermissions();
   const [selectedOpportunityId, setSelectedOpportunityId] = useState("");
   const [participants, setParticipants] = useState<ParticipantOption[]>([]);
@@ -48,6 +50,7 @@ export default function YouthRepublicHoursPage() {
   const [selectedDrive, setSelectedDrive] = useState("all");
   const [showBulkAssign, setShowBulkAssign] = useState(false);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [approval, setApproval] = useState<Record<string, boolean>>({});
 
   const closeBulkAssign = useCallback(() => {
     setShowBulkAssign(false);
@@ -78,6 +81,29 @@ export default function YouthRepublicHoursPage() {
   );
   const activity = hoursData?.activity ?? [];
   const opportunities = hoursData?.opportunities ?? [];
+  const activityIds = activity.map((row) => row.id).join(",");
+
+  useEffect(() => {
+    if (!organizationId || !accessToken || !activityIds) {
+      setApproval({});
+      return;
+    }
+    let cancelled = false;
+    const ids = activityIds.split(",");
+    decideHoursApproval({ organizationId, activityHoursIds: ids }, accessToken)
+      .then((result) => {
+        if (cancelled) return;
+        const next: Record<string, boolean> = {};
+        for (const row of result.decisions) next[row.id] = row.canApprove;
+        setApproval(next);
+      })
+      .catch(() => {
+        if (!cancelled) setApproval({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [organizationId, accessToken, activityIds]);
 
   useEffect(() => {
     async function loadParticipants() {
@@ -104,11 +130,22 @@ export default function YouthRepublicHoursPage() {
     loadParticipants();
   }, [organizationId, staffToken, selectedOpportunityId]);
 
+  function rowApprovable(activityHoursId: string) {
+    return perms.canApproveHours && approval[activityHoursId] === true;
+  }
+
+  async function grantFor(activityHoursId: string) {
+    if (!accessToken || !organizationId) throw new Error("forbidden");
+    const issued = await issueHoursApprovalGrant({ organizationId, activityHoursId }, accessToken);
+    return issued.approvalGrant;
+  }
+
   async function handleVerify(activityHoursId: string, hoursSubmitted: number) {
     if (!staffToken) return;
     setVerifyingId(activityHoursId);
     try {
-      await verifyHours({ activityHoursId, decision: "verified", hoursVerified: hoursSubmitted }, staffToken);
+      const approvalGrant = await grantFor(activityHoursId);
+      await verifyHours({ activityHoursId, decision: "verified", hoursVerified: hoursSubmitted, approvalGrant }, staffToken);
       showToast("Shift hours accredited.");
       await load();
     } catch (err) {
@@ -118,9 +155,10 @@ export default function YouthRepublicHoursPage() {
     }
   }
 
-  async function handleSaveAdjustment(payload: VerifyHoursPayload) {
+  async function handleSaveAdjustment(payload: Omit<VerifyHoursPayload, "approvalGrant">) {
     if (!staffToken) return;
-    await verifyHours(payload, staffToken);
+    const approvalGrant = await grantFor(payload.activityHoursId);
+    await verifyHours({ ...payload, approvalGrant }, staffToken);
     showToast("Shift hours adjustment recorded.");
     await load();
   }
@@ -288,7 +326,7 @@ export default function YouthRepublicHoursPage() {
                       </span>
                     </td>
                     <td style={{ textAlign: "right" }}>
-                      {perms.canApproveHours ? (
+                      {rowApprovable(a.id) ? (
                         <div className="inline-flex items-center gap-1.5 justify-end">
                           {isPending && (
                             <LoadingButton
@@ -335,7 +373,7 @@ export default function YouthRepublicHoursPage() {
         isOpen={Boolean(adjustingRow)}
         onClose={() => setAdjustingRow(null)}
         onSave={handleSaveAdjustment}
-        canApprove={perms.canApproveHours}
+        canApprove={Boolean(adjustingRow && rowApprovable(adjustingRow.id))}
       />
 
       {/* Bulk-Assign Hours Modal */}

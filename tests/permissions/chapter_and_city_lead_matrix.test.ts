@@ -823,6 +823,7 @@ describe("Exhaustive Role-by-Role Task Verification Matrix (Chapter Lead & City 
             activityHoursId: "hours-lhr-1",
             decision: "verified",
             hoursVerified: 4,
+            approvalGrant: "grant",
           },
           clToken,
         );
@@ -837,6 +838,7 @@ describe("Exhaustive Role-by-Role Task Verification Matrix (Chapter Lead & City 
               activityHoursId: "hours-khi-1",
               decision: "verified",
               hoursVerified: 4,
+              approvalGrant: "grant",
             },
             clToken,
           ),
@@ -1227,6 +1229,7 @@ describe("Exhaustive Role-by-Role Task Verification Matrix (Chapter Lead & City 
             activityHoursId: "hours-lhr-1",
             decision: "verified",
             hoursVerified: 6,
+            approvalGrant: "grant",
           },
           cityToken,
         );
@@ -1240,6 +1243,7 @@ describe("Exhaustive Role-by-Role Task Verification Matrix (Chapter Lead & City 
             activityHoursId: "hours-north-1",
             decision: "verified",
             hoursVerified: 8,
+            approvalGrant: "grant",
           },
           cityToken,
         );
@@ -1254,6 +1258,7 @@ describe("Exhaustive Role-by-Role Task Verification Matrix (Chapter Lead & City 
               activityHoursId: "hours-khi-1",
               decision: "verified",
               hoursVerified: 5,
+              approvalGrant: "grant",
             },
             cityToken,
           ),

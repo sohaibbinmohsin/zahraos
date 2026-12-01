@@ -378,10 +378,10 @@ describe("youthRepublicFunctions", () => {
 
   it("verifyHours posts to verify-hours with a required decision field", async () => {
     mockOk({ activityHoursId: "ah-1" });
-    await verifyHours({ activityHoursId: "ah-1", decision: "verified", hoursVerified: 5 }, STAFF_TOKEN);
+    await verifyHours({ activityHoursId: "ah-1", decision: "verified", hoursVerified: 5, approvalGrant: "grant-1" }, STAFF_TOKEN);
     expect(fetch).toHaveBeenCalledWith(
       `${YOUTH_REPUBLIC_FUNCTIONS_URL}/verify-hours`,
-      expect.objectContaining({ body: JSON.stringify({ activityHoursId: "ah-1", decision: "verified", hoursVerified: 5 }) }),
+      expect.objectContaining({ body: JSON.stringify({ activityHoursId: "ah-1", decision: "verified", hoursVerified: 5, approvalGrant: "grant-1" }) }),
     );
   });
 
@@ -410,7 +410,7 @@ describe("youthRepublicFunctions", () => {
     const header = btoa(JSON.stringify({ alg: "HS256" }));
     const payload = btoa(JSON.stringify({ actor_type: "impersonation", writes_blocked: true, exp: 4_000_000_000 }));
     await expect(
-      verifyHours({ activityHoursId: "ah-1", decision: "verified", hoursVerified: 5 }, `${header}.${payload}.sig`),
+      verifyHours({ activityHoursId: "ah-1", decision: "verified", hoursVerified: 5, approvalGrant: "grant-1" }, `${header}.${payload}.sig`),
     ).rejects.toThrow("writes_blocked");
     expect(fetch).not.toHaveBeenCalled();
   });

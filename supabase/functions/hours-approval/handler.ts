@@ -1,0 +1,279 @@
+import { SupabaseClient } from "@supabase/supabase-js";
+import {
+  approvalPersonFromRecords,
+  canApproveLoggedHours,
+  normalizeEmail,
+  resolveHourCity,
+  volunteerLogger,
+  type ApprovalPerson,
+  type AssignmentRow,
+  type ChapterCityRow,
+  type OrgRoleRow,
+  type RoleNameRow,
+  type StaffApprovalRow,
+} from "../../../lib/hoursApproval.ts";
+import { functionsUrlForModule } from "../_shared/moduleBackends.ts";
+import { signHoursApprovalGrant } from "../_shared/hoursApprovalGrant.ts";
+import { mintStaffToken } from "../mint-staff-token/handler.ts";
+import { verifyStaffJwt } from "../_shared/staffJwt.ts";
+import { isImpersonationTokenExpired } from "../../../lib/impersonationPolicy.ts";
+
+export interface HoursApprovalInput {
+  organizationId?: string;
+  activityHoursIds?: string[];
+  activityHoursId?: string;
+  mode?: "decide" | "grant";
+}
+
+export interface HoursApprovalDecision {
+  id: string;
+  canApprove: boolean;
+}
+
+interface RemoteHour {
+  id: string;
+  volunteerEmail: string | null;
+  chapterId: string | null;
+  opportunityCity: string | null;
+  volunteerCity: string | null;
+}
+
+interface Reviewer {
+  staffId: string;
+  platformOwner: boolean;
+}
+
+function asText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+export async function reviewerForDecision(req: Request, session: Reviewer): Promise<Reviewer> {
+  const header = req.headers.get("x-zahra-impersonation") ?? req.headers.get("X-Zahra-Impersonation");
+  if (!header?.trim()) return session;
+  try {
+    const payload = await verifyStaffJwt(header.trim());
+    if (isImpersonationTokenExpired(payload)) return session;
+    const staffId = asText(payload.staff_id);
+    if (!staffId) return session;
+    return { staffId, platformOwner: payload.platform_owner === true };
+  } catch {
+    return session;
+  }
+}
+
+export async function reviewHoursApproval(
+  supabase: SupabaseClient,
+  reviewer: Reviewer,
+  input: HoursApprovalInput,
+): Promise<{ decisions: HoursApprovalDecision[]; approvalGrant?: string }> {
+  const organizationId = input.organizationId?.trim();
+  if (!organizationId) throw new Error("invalid_input");
+
+  const mode = input.mode === "grant" ? "grant" : "decide";
+  const requested = mode === "grant" ? [input.activityHoursId] : input.activityHoursIds ?? [];
+  const ids = requested
+    .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+    .slice(0, 100);
+  if (mode === "grant" && ids.length !== 1) throw new Error("invalid_input");
+  if (ids.length === 0) return { decisions: [] };
+
+  const hours = await loadHours(supabase, reviewer, organizationId, ids);
+  const directory = await loadDirectory(
+    supabase,
+    organizationId,
+    reviewer.staffId,
+    hours.map((hour) => hour.volunteerEmail).filter((email): email is string => Boolean(email)),
+  );
+  const caller = directory.people.get(reviewer.staffId);
+  if (!caller) throw new Error("forbidden");
+
+  const decisions = ids.map((id) => {
+    const hour = hours.find((row) => row.id === id);
+    if (!hour) return { id, canApprove: false };
+    const logger = loggerFor(directory, hour.volunteerEmail);
+    const chapterCity = hour.chapterId ? directory.chapters.find((chapter) => chapter.id === hour.chapterId)?.city ?? null : null;
+    const city = resolveHourCity({
+      chapterCity,
+      opportunityCity: hour.opportunityCity,
+      volunteerCity: hour.volunteerCity,
+    });
+    return { id, canApprove: canApproveLoggedHours(caller, logger, city) };
+  });
+
+  if (mode === "decide") return { decisions };
+  const decision = decisions[0];
+  if (!decision?.canApprove) throw new Error("forbidden");
+  return {
+    decisions,
+    approvalGrant: await signHoursApprovalGrant(decision.id, reviewer.staffId),
+  };
+}
+
+function loggerFor(
+  directory: { staffByEmail: Map<string, string>; people: Map<string, ApprovalPerson> },
+  email: string | null,
+): ApprovalPerson {
+  const key = normalizeEmail(email);
+  const staffId = key ? directory.staffByEmail.get(key) : undefined;
+  if (staffId) return directory.people.get(staffId) ?? volunteerLogger(email);
+  return volunteerLogger(email);
+}
+
+async function loadHours(
+  supabase: SupabaseClient,
+  reviewer: Reviewer,
+  organizationId: string,
+  ids: string[],
+): Promise<RemoteHour[]> {
+  const baseUrl = functionsUrlForModule("youth-republic");
+  if (!baseUrl) throw new Error("youth_republic_unconfigured");
+
+  const { data: staff, error } = await supabase
+    .from("staff")
+    .select("platform_owner")
+    .eq("id", reviewer.staffId)
+    .single();
+  if (error || !staff) throw new Error("forbidden");
+
+  const staffToken = await mintStaffToken(supabase, reviewer.staffId, Boolean(staff.platform_owner));
+  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/list-activity-hours`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${staffToken}`,
+    },
+    body: JSON.stringify({ organizationId, ids, limit: ids.length }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof body.error === "string" ? body.error : "youth_republic_unavailable");
+
+  const activity = Array.isArray(body.activity) ? body.activity : [];
+  return activity.map((row: Record<string, unknown>) => ({
+    id: String(row.id),
+    volunteerEmail: asText(row.volunteerEmail),
+    chapterId: asText(row.chapterId),
+    opportunityCity: asText(row.opportunityCity),
+    volunteerCity: asText(row.volunteerCity),
+  }));
+}
+
+async function loadDirectory(
+  supabase: SupabaseClient,
+  organizationId: string,
+  callerStaffId: string,
+  loggerEmails: string[],
+): Promise<{
+  people: Map<string, ApprovalPerson>;
+  staffByEmail: Map<string, string>;
+  chapters: ChapterCityRow[];
+}> {
+  const { data: callerRow, error: callerError } = await supabase
+    .from("staff")
+    .select("id, email, platform_owner, status")
+    .eq("id", callerStaffId)
+    .single();
+  if (callerError || !callerRow) throw new Error("forbidden");
+
+  const emails = [...new Set(loggerEmails.map((email) => email.trim()).filter(Boolean))];
+  const matched: StaffApprovalRow[] = [];
+  if (emails.length > 0) {
+    const lookups = await Promise.all(emails.map(async (email) => {
+      const { data, error } = await supabase
+        .from("staff")
+        .select("id, email, platform_owner, status")
+        .ilike("email", email.replace(/[%_]/g, (char) => `\\${char}`));
+      if (error) throw error;
+      return (data ?? []).map(staffRow);
+    }));
+    for (const rows of lookups) matched.push(...rows);
+  }
+
+  const staffRows = dedupeStaff([staffRow(callerRow), ...matched]);
+  const staffIds = staffRows.map((row) => row.id);
+
+  const { data: orgRoleData, error: orgError } = await supabase
+    .from("staff_org_roles")
+    .select("staff_id, org_tier")
+    .eq("organization_id", organizationId)
+    .in("staff_id", staffIds);
+  if (orgError) throw orgError;
+
+  const { data: assignmentData, error: assignmentError } = await supabase
+    .from("staff_role_assignments")
+    .select("staff_id, role_id, scope_kind, chapter_id")
+    .eq("organization_id", organizationId)
+    .in("staff_id", staffIds);
+  if (assignmentError) throw assignmentError;
+
+  const assignments = (assignmentData ?? []) as Array<{
+    staff_id: string;
+    role_id: string;
+    scope_kind: string;
+    chapter_id: string | null;
+  }>;
+  const roleIds = [...new Set(assignments.map((row) => row.role_id))];
+  let roles: RoleNameRow[] = [];
+  if (roleIds.length > 0) {
+    const { data, error } = await supabase.from("roles").select("id, name").in("id", roleIds);
+    if (error) throw error;
+    roles = (data ?? []).map((row) => ({ id: row.id as string, name: row.name as string }));
+  }
+
+  const { data: chapterData, error: chapterError } = await supabase
+    .from("chapters")
+    .select("id, city")
+    .eq("organization_id", organizationId);
+  if (chapterError) throw chapterError;
+  const chapters: ChapterCityRow[] = (chapterData ?? []).map((row) => ({
+    id: row.id as string,
+    city: (row.city as string | null) ?? null,
+  }));
+
+  const orgRoles: OrgRoleRow[] = (orgRoleData ?? []).map((row) => ({
+    staffId: row.staff_id as string,
+    orgTier: (row.org_tier as string | null) ?? null,
+  }));
+  const assignmentRows: AssignmentRow[] = assignments.map((row) => ({
+    staffId: row.staff_id,
+    roleId: row.role_id,
+    scopeKind: row.scope_kind,
+    chapterId: row.chapter_id,
+  }));
+
+  const people = new Map<string, ApprovalPerson>();
+  const staffByEmail = new Map<string, string>();
+  for (const staff of staffRows) {
+    people.set(
+      staff.id,
+      approvalPersonFromRecords(staff, orgRoles, assignmentRows, roles, chapters),
+    );
+    const email = normalizeEmail(staff.email);
+    if (email) staffByEmail.set(email, staff.id);
+  }
+  return { people, staffByEmail, chapters };
+}
+
+function staffRow(row: {
+  id: string;
+  email: string | null;
+  platform_owner: boolean;
+  status: string;
+}): StaffApprovalRow {
+  return {
+    id: row.id,
+    email: row.email,
+    platformOwner: Boolean(row.platform_owner),
+    status: row.status,
+  };
+}
+
+function dedupeStaff(rows: StaffApprovalRow[]): StaffApprovalRow[] {
+  const seen = new Set<string>();
+  const result: StaffApprovalRow[] = [];
+  for (const row of rows) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    result.push(row);
+  }
+  return result;
+}

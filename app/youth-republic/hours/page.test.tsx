@@ -9,6 +9,7 @@ import { fetchStaffToken } from "@/lib/staffToken";
 import * as youthRepublicFunctions from "@/lib/youthRepublicFunctions";
 import * as shell from "@/components/shell/AppShell";
 import { useStaffPermissions, type StaffPermissions } from "@/components/shell/useStaffPermissions";
+import * as platformFunctions from "@/lib/platformFunctions";
 
 vi.mock("@/lib/supabase/browserClient");
 vi.mock("@/lib/staffToken");
@@ -16,9 +17,13 @@ vi.mock("@/lib/youthRepublicFunctions");
 vi.mock("@/components/shell/useStaffPermissions", () => ({
   useStaffPermissions: vi.fn(),
 }));
+vi.mock("@/lib/platformFunctions", () => ({
+  decideHoursApproval: vi.fn(),
+  issueHoursApprovalGrant: vi.fn(),
+}));
 vi.mock("@/components/shell/AppShell", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/shell/AppShell")>();
-  return { ...actual, useSelectedOrg: vi.fn(), useShellStaffToken: vi.fn() };
+  return { ...actual, useSelectedOrg: vi.fn(), useShellStaffToken: vi.fn(), useShellAccessToken: vi.fn() };
 });
 
 const allPerms: StaffPermissions = {
@@ -47,6 +52,11 @@ describe("YouthRepublicHoursPage", () => {
   beforeEach(() => {
     vi.mocked(shell.useSelectedOrg).mockReturnValue("org-1");
     vi.mocked(shell.useShellStaffToken).mockReturnValue("staff-jwt");
+    vi.mocked(shell.useShellAccessToken).mockReturnValue("platform-token");
+    vi.mocked(platformFunctions.decideHoursApproval).mockResolvedValue({
+      decisions: [{ id: "ah-1", canApprove: true }, { id: "ah-2", canApprove: true }],
+    });
+    vi.mocked(platformFunctions.issueHoursApprovalGrant).mockResolvedValue({ approvalGrant: "grant-1" });
     vi.mocked(useStaffPermissions).mockReturnValue(allPerms);
     vi.mocked(getBrowserSupabaseClient).mockReturnValue({
       auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "platform-token" } } }) },
@@ -80,11 +90,15 @@ describe("YouthRepublicHoursPage", () => {
     renderWithSwr(<YouthRepublicHoursPage />);
 
     expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await user.click(await screen.findByRole("button", { name: "Verify" }));
 
     await waitFor(() => {
+      expect(platformFunctions.issueHoursApprovalGrant).toHaveBeenCalledWith(
+        { organizationId: "org-1", activityHoursId: "ah-1" },
+        "platform-token",
+      );
       expect(youthRepublicFunctions.verifyHours).toHaveBeenCalledWith(
-        { activityHoursId: "ah-1", decision: "verified", hoursVerified: 5 },
+        { activityHoursId: "ah-1", decision: "verified", hoursVerified: 5, approvalGrant: "grant-1" },
         "staff-jwt",
       );
     });
@@ -122,8 +136,7 @@ describe("YouthRepublicHoursPage", () => {
     const user = userEvent.setup();
 
     renderWithSwr(<YouthRepublicHoursPage />);
-    await screen.findByText("Aisha Khan");
-    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await user.click(await screen.findByRole("button", { name: "Verify" }));
 
     const busy = await screen.findByRole("button", { name: /Accrediting/ });
     expect(busy).toHaveAttribute("aria-busy", "true");
@@ -169,6 +182,18 @@ describe("YouthRepublicHoursPage", () => {
 
       expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Bulk-Assign Hours/i })).not.toBeInTheDocument();
+    });
+
+    it("hides Verify and Adjust Hours on a row the approval chain does not assign to this person", async () => {
+      vi.mocked(platformFunctions.decideHoursApproval).mockResolvedValue({
+        decisions: [{ id: "ah-1", canApprove: false }],
+      });
+      renderWithSwr(<YouthRepublicHoursPage />);
+
+      expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Verify" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Adjust Hours" })).not.toBeInTheDocument();
+      expect(screen.getByText("Read-only")).toBeInTheDocument();
     });
 
     it("hides row actions (Verify, Adjust Hours) and renders Read-only badge when user lacks canApproveHours", async () => {

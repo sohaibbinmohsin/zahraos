@@ -497,6 +497,33 @@ export interface ListAuditLogsPayload {
   organizationId: string;
 }
 
+export interface HoursApprovalDecision {
+  id: string;
+  canApprove: boolean;
+}
+
+export function decideHoursApproval(
+  payload: { organizationId: string; activityHoursIds: string[] },
+  accessToken: string,
+) {
+  return callFunction<{ decisions: HoursApprovalDecision[] }>(
+    "hours-approval",
+    { ...payload, mode: "decide" },
+    accessToken,
+  );
+}
+
+export function issueHoursApprovalGrant(
+  payload: { organizationId: string; activityHoursId: string },
+  accessToken: string,
+) {
+  return callFunction<{ approvalGrant: string }>(
+    "hours-approval",
+    { ...payload, mode: "grant" },
+    accessToken,
+  );
+}
+
 export async function listAuditLogs(
   payload: ListAuditLogsPayload,
   accessToken: string,
