@@ -31,8 +31,11 @@ export function getBrowserSupabaseClient(): SupabaseClient {
 
   // Read the cookie session through normalizeSessionSkew so expiry stays the
   // real access-token deadline. See that function for why this must not shift.
-  if (client.auth && (client.auth as { storage?: { getItem?: (key: string) => unknown } }).storage?.getItem) {
-    const storage = (client.auth as { storage: { getItem: (key: string) => unknown } }).storage;
+  // `storage` is protected on the auth client, so the read goes through unknown.
+  const storage = (client.auth as unknown as {
+    storage?: { getItem?: (key: string) => unknown };
+  }).storage;
+  if (storage?.getItem) {
     const originalGetItem = storage.getItem.bind(storage);
     storage.getItem = async (key: string) => {
       const raw = await originalGetItem(key);
