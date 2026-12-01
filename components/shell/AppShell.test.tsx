@@ -940,4 +940,110 @@ describe("AppShell", () => {
     await waitFor(() => expect(screen.getByText("view as")).toBeInTheDocument());
     expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
   });
+
+  it("remints staff claims from the refreshed session when the window regains focus", async () => {
+    const supabaseClient = mockSupabase({
+      staffRow: { full_name: "Active Person", platform_owner: true },
+      orgTierRows: [],
+      organizations: [],
+    });
+    let phase: "boot" | "focus" = "boot";
+    supabaseClient.auth.getSession.mockImplementation(async () => ({
+      data: { session: { access_token: phase === "focus" ? "refreshed-token" : "platform-token" } },
+    }));
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(supabaseClient as never);
+    vi.mocked(fetchStaffToken).mockImplementation(async (token: string) => {
+      if (phase === "focus" && token !== "refreshed-token") throw new Error("unauthorized");
+      return encodeFakeToken({
+        actor_type: "staff",
+        staff_id: "s1",
+        platform_owner: true,
+        org_roles: [],
+        module_access: [],
+      });
+    });
+
+    render(
+      <AppShell>
+        <p>still working</p>
+      </AppShell>,
+    );
+
+    await waitFor(() => expect(screen.getByText("AP")).toBeInTheDocument());
+    phase = "focus";
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => expect(fetchStaffToken).toHaveBeenCalledWith("refreshed-token"));
+    expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
+    expect(assignSpy).not.toHaveBeenCalled();
+  });
+
+  it("signs out on focus when the refreshed session is still rejected", async () => {
+    const supabaseClient = mockSupabase({
+      staffRow: { full_name: "Revoked Person", platform_owner: false },
+      orgTierRows: [],
+      organizations: [],
+    });
+    let phase: "boot" | "focus" = "boot";
+    supabaseClient.auth.getSession.mockImplementation(async () => ({
+      data: { session: { access_token: phase === "focus" ? "refreshed-token" : "platform-token" } },
+    }));
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(supabaseClient as never);
+    vi.mocked(fetchStaffToken).mockImplementation(async () => {
+      if (phase === "focus") throw new Error("unauthorized");
+      return encodeFakeToken({
+        actor_type: "staff",
+        staff_id: "s1",
+        platform_owner: false,
+        org_roles: [],
+        module_access: [],
+      });
+    });
+
+    render(
+      <AppShell>
+        <p>revoked</p>
+      </AppShell>,
+    );
+
+    await waitFor(() => expect(screen.getByText("RP")).toBeInTheDocument());
+    phase = "focus";
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalled());
+    await waitFor(() => expect(assignSpy).toHaveBeenCalledWith("/login"));
+  });
+
+  it("stays signed in on focus when the session cannot be refreshed yet", async () => {
+    const supabaseClient = mockSupabase({
+      staffRow: { full_name: "Active Person", platform_owner: true },
+      orgTierRows: [],
+      organizations: [],
+    });
+    let phase: "boot" | "focus" = "boot";
+    supabaseClient.auth.getSession.mockImplementation(async () => {
+      if (phase === "focus") return { data: { session: null }, error: { message: "Failed to fetch" } };
+      return { data: { session: { access_token: "platform-token" } } };
+    });
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(supabaseClient as never);
+    vi.mocked(fetchStaffToken).mockResolvedValue(
+      encodeFakeToken({ actor_type: "staff", staff_id: "s1", platform_owner: true, org_roles: [], module_access: [] }),
+    );
+
+    render(
+      <AppShell>
+        <p>still working</p>
+      </AppShell>,
+    );
+
+    await waitFor(() => expect(screen.getByText("AP")).toBeInTheDocument());
+    const mintsBeforeFocus = vi.mocked(fetchStaffToken).mock.calls.length;
+    phase = "focus";
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => expect(supabaseClient.auth.getSession.mock.calls.length).toBeGreaterThan(1));
+    expect(vi.mocked(fetchStaffToken).mock.calls.length).toBe(mintsBeforeFocus);
+    expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
+    expect(assignSpy).not.toHaveBeenCalled();
+  });
 });

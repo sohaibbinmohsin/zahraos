@@ -31,6 +31,8 @@ import { ImpersonationBanner } from "./ImpersonationBanner";
 
 type ShellLoadStatus = "loading" | "ready" | "error";
 
+// Staff JWTs last an hour. Remint before that, from the live Supabase session,
+// so an access-token refresh is not mistaken for a revoked account.
 const CLAIMS_REFRESH_INTERVAL_MS = 45 * 60 * 1000;
 
 interface ShellContextValue {
@@ -338,10 +340,35 @@ export function AppShell({
     };
   }, [reloadToken]);
 
+  const sessionIsLive = accessToken !== null;
+
   useEffect(() => {
-    if (!accessToken) return;
+    if (!sessionIsLive) return;
 
     let cancelled = false;
+    const supabase = getBrowserSupabaseClient();
+
+    async function currentAccessToken(): Promise<string | null> {
+      // getSession refreshes when the access token is near expiry or already
+      // expired, as long as the refresh token is still good. The React state
+      // can still hold the previous JWT after that.
+      const { data } = await supabase.auth.getSession();
+      return data.session?.access_token ?? null;
+    }
+
+    function staffWasRevoked(err: unknown): boolean {
+      const msg = err instanceof Error ? err.message : "";
+      return msg.includes("unauthorized") || msg.includes("deactivated");
+    }
+
+    async function signOutRevokedStaff() {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // Non-fatal
+      }
+      leaveForLogin();
+    }
 
     const intervalId = setInterval(async () => {
       const viewedAs = peekImpersonationToken();
@@ -355,7 +382,10 @@ export function AppShell({
         return;
       }
       try {
-        const refreshed = await fetchStaffToken(accessToken);
+        const token = await currentAccessToken();
+        if (cancelled || !token) return;
+        setAccessToken((current) => (current === token ? current : token));
+        const refreshed = await fetchStaffToken(token);
         const decoded = decodeStaffTokenClaims(refreshed);
         if (cancelled) return;
         setStaffToken(refreshed);
@@ -363,33 +393,25 @@ export function AppShell({
         setPlatformOwner(decoded.platformOwner);
       } catch (err) {
         console.error("Failed to refresh staff claims", err);
-        const msg = err instanceof Error ? err.message : "";
-        if (msg.includes("unauthorized") || msg.includes("deactivated")) {
-          const supabase = getBrowserSupabaseClient();
-          try {
-            await supabase.auth.signOut();
-          } catch {
-            // Non-fatal
-          }
-          leaveForLogin();
-        }
+        if (cancelled) return;
+        if (staffWasRevoked(err)) await signOutRevokedStaff();
       }
     }, CLAIMS_REFRESH_INTERVAL_MS);
 
-    function checkLivenessOnFocus() {
-      if (!accessToken || peekImpersonationToken()) return;
-      fetchStaffToken(accessToken).catch(async (err) => {
-        const msg = err instanceof Error ? err.message : "";
-        if (msg.includes("unauthorized") || msg.includes("deactivated")) {
-          const supabase = getBrowserSupabaseClient();
-          try {
-            await supabase.auth.signOut();
-          } catch {
-            // Non-fatal
-          }
-          leaveForLogin();
-        }
-      });
+    async function checkLivenessOnFocus() {
+      if (peekImpersonationToken()) return;
+      try {
+        const token = await currentAccessToken();
+        // A missing session here is either already signed out (that event
+        // navigates away) or a refresh that failed without revoking the
+        // refresh token. Don't clear the cookies on that second case.
+        if (cancelled || !token) return;
+        setAccessToken((current) => (current === token ? current : token));
+        await fetchStaffToken(token);
+      } catch (err) {
+        if (cancelled) return;
+        if (staffWasRevoked(err)) await signOutRevokedStaff();
+      }
     }
 
     window.addEventListener("focus", checkLivenessOnFocus);
@@ -399,7 +421,7 @@ export function AppShell({
       clearInterval(intervalId);
       window.removeEventListener("focus", checkLivenessOnFocus);
     };
-  }, [accessToken]);
+  }, [sessionIsLive]);
 
   const exitImpersonation = useCallback(async () => {
     if (exitPending) return;
