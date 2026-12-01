@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { getBrowserSupabaseClient } from "@/lib/supabase/browserClient";
@@ -28,6 +28,7 @@ import { ChangePasswordModal } from "./ChangePasswordModal";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { ShellContentSkeleton } from "@/components/ui/skeletons";
 import { ImpersonationBanner } from "./ImpersonationBanner";
+import { IDLE_ACTIVITY_EVENTS, IDLE_SIGN_OUT_MS, idleSignOutDue } from "@/lib/idleSignOut";
 
 type ShellLoadStatus = "loading" | "ready" | "error";
 
@@ -341,6 +342,22 @@ export function AppShell({
   }, [reloadToken]);
 
   const sessionIsLive = accessToken !== null;
+  const lastActivityAt = useRef(0);
+  const idleSignOutStarted = useRef(false);
+
+  const signOutAndLeave = useCallback(async () => {
+    if (idleSignOutStarted.current) return;
+    idleSignOutStarted.current = true;
+    const supabase = getBrowserSupabaseClient();
+    try {
+      await supabase.auth.signOut();
+    } finally {
+      // Same teardown as the profile menu's Sign out: drop the Supabase
+      // session, then leave via a document navigation so the shell never
+      // paints a half-cleared page.
+      leaveForLogin();
+    }
+  }, []);
 
   useEffect(() => {
     if (!sessionIsLive) return;
@@ -399,6 +416,12 @@ export function AppShell({
     }, CLAIMS_REFRESH_INTERVAL_MS);
 
     async function checkLivenessOnFocus() {
+      // Waking a laptop does not count as activity. If the hour already
+      // elapsed while the timer was paused, sign out before refreshing.
+      if (idleSignOutDue(lastActivityAt.current, Date.now())) {
+        await signOutAndLeave();
+        return;
+      }
       if (peekImpersonationToken()) return;
       try {
         const token = await currentAccessToken();
@@ -421,7 +444,41 @@ export function AppShell({
       clearInterval(intervalId);
       window.removeEventListener("focus", checkLivenessOnFocus);
     };
-  }, [sessionIsLive]);
+  }, [sessionIsLive, signOutAndLeave]);
+
+  useEffect(() => {
+    if (!sessionIsLive) return;
+
+    let cancelled = false;
+    let timer = 0;
+
+    function arm(now: number) {
+      lastActivityAt.current = now;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!cancelled) void signOutAndLeave();
+      }, IDLE_SIGN_OUT_MS);
+    }
+
+    function onActivity() {
+      const now = Date.now();
+      if (now - lastActivityAt.current < 1000) return;
+      arm(now);
+    }
+
+    arm(Date.now());
+    for (const eventName of IDLE_ACTIVITY_EVENTS) {
+      window.addEventListener(eventName, onActivity);
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      for (const eventName of IDLE_ACTIVITY_EVENTS) {
+        window.removeEventListener(eventName, onActivity);
+      }
+    };
+  }, [sessionIsLive, pathname, signOutAndLeave]);
 
   const exitImpersonation = useCallback(async () => {
     if (exitPending) return;
@@ -468,16 +525,7 @@ export function AppShell({
       confirmLabel: "Sign out",
     });
     if (!ok) return;
-    const supabase = getBrowserSupabaseClient();
-    try {
-      await supabase.auth.signOut();
-    } finally {
-      // Leave via the browser, not the router. Clearing shell state in place
-      // would repaint the current page with no org ("Select an organization…")
-      // and a stripped sidebar for a beat before the route changed. A document
-      // navigation skips that entirely and drops every in-memory cache with it.
-      leaveForLogin();
-    }
+    await signOutAndLeave();
   }
 
   function handleRetry() {

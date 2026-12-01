@@ -7,9 +7,10 @@ import { AppShell } from "./AppShell";
 import { getBrowserSupabaseClient } from "@/lib/supabase/browserClient";
 import { fetchStaffToken } from "@/lib/staffToken";
 
-const { routerPush, routerRefresh } = vi.hoisted(() => ({
+const { routerPush, routerRefresh, pathnameRef } = vi.hoisted(() => ({
   routerPush: vi.fn(),
   routerRefresh: vi.fn(),
+  pathnameRef: { current: "" },
 }));
 
 vi.mock("@/lib/supabase/browserClient");
@@ -34,6 +35,7 @@ vi.mock("@/lib/youthRepublicFunctions", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPush, refresh: routerRefresh }),
+  usePathname: () => pathnameRef.current,
 }));
 
 function encodeFakeToken(payload: Record<string, unknown>) {
@@ -119,6 +121,7 @@ describe("AppShell", () => {
     routerPush.mockReset();
     routerRefresh.mockReset();
     assignSpy.mockReset();
+    pathnameRef.current = "";
     Object.defineProperty(window, "location", {
       configurable: true,
       value: { ...window.location, pathname: "/youth-republic/dashboard", assign: assignSpy },
@@ -615,6 +618,7 @@ describe("AppShell", () => {
 
       await waitFor(() => expect(fetchStaffToken).toHaveBeenCalledTimes(2));
       await waitFor(() => expect(screen.getByRole("link", { name: "Organizations" })).toBeInTheDocument());
+      expect(vi.mocked(getBrowserSupabaseClient)().auth.signOut).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -1045,5 +1049,123 @@ describe("AppShell", () => {
     expect(vi.mocked(fetchStaffToken).mock.calls.length).toBe(mintsBeforeFocus);
     expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
     expect(assignSpy).not.toHaveBeenCalled();
+  });
+
+  async function renderLiveSession() {
+    const supabaseClient = mockSupabase({
+      staffRow: { full_name: "Owner Person", platform_owner: true },
+      orgTierRows: [],
+      organizations: [],
+    });
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(supabaseClient as never);
+    vi.mocked(fetchStaffToken).mockResolvedValue(
+      encodeFakeToken({ actor_type: "staff", staff_id: "s1", platform_owner: true, org_roles: [], module_access: [] }),
+    );
+    const view = render(
+      <AppShell>
+        <p>page content</p>
+      </AppShell>,
+    );
+    await waitFor(() => expect(screen.getByText("OP")).toBeInTheDocument());
+    return { supabaseClient, ...view };
+  }
+
+  it("signs out after an hour with no pointer, key, or navigation", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { supabaseClient } = await renderLiveSession();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(59 * 60 * 1000);
+      });
+      expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60 * 1000);
+      });
+
+      await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalledTimes(1));
+      expect(assignSpy).toHaveBeenCalledWith("/login");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["pointerdown", "pointermove", "keydown"] as const)(
+    "stays signed in when %s resets the idle hour",
+    async (eventName) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { supabaseClient } = await renderLiveSession();
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+        });
+        window.dispatchEvent(eventName === "keydown" ? new KeyboardEvent("keydown", { key: "a" }) : new Event(eventName));
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+        });
+        expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+        });
+        await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalledTimes(1));
+        expect(assignSpy).toHaveBeenCalledWith("/login");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("does not treat window focus as activity", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { supabaseClient } = await renderLiveSession();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      });
+      window.dispatchEvent(new Event("focus"));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      });
+      await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalledTimes(1));
+      expect(assignSpy).toHaveBeenCalledWith("/login");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stays signed in when in-app navigation resets the idle hour", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { supabaseClient, rerender } = await renderLiveSession();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      });
+      pathnameRef.current = "/youth-republic/drives";
+      rerender(
+        <AppShell>
+          <p>page content</p>
+        </AppShell>,
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      });
+      expect(supabaseClient.auth.signOut).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+      });
+      await waitFor(() => expect(supabaseClient.auth.signOut).toHaveBeenCalledTimes(1));
+      expect(assignSpy).toHaveBeenCalledWith("/login");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
