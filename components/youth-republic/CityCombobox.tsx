@@ -289,26 +289,6 @@ export function CityMultiSelect({
 
   return (
     <div className="city-select-wrap" ref={containerRef}>
-      {values.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 mb-1.5">
-          {values.map((city) => (
-            <span
-              key={city}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-[var(--bg-page)] px-2 py-0.5 text-xs font-medium text-[var(--ink)]"
-            >
-              {city}
-              <button
-                type="button"
-                className="text-[var(--ink-3)] hover:text-[var(--ink)] leading-none"
-                aria-label={`Remove ${city}`}
-                onClick={() => onChange(values.filter((value) => value !== city))}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
       <div className="relative">
         <input
           ref={inputRef}
@@ -336,8 +316,7 @@ export function CityMultiSelect({
             <polyline points="6 9 12 15 18 9" />
           </svg>
         </span>
-      </div>
-      {isOpen && (
+        {isOpen && (
         <div className="city-dropdown" role="listbox" aria-label="Cities">
           {filtered.length === 0 ? (
             <div className="p-2 text-xs text-[var(--ink-3)] text-center">
@@ -365,6 +344,27 @@ export function CityMultiSelect({
               );
             })
           )}
+        </div>
+        )}
+      </div>
+      {values.length > 0 && (
+        <div className="city-chips">
+          {values.map((city) => (
+            <span
+              key={city}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-[var(--bg-page)] px-2 py-0.5 text-xs font-medium text-[var(--ink)]"
+            >
+              {city}
+              <button
+                type="button"
+                className="text-[var(--ink-3)] hover:text-[var(--ink)] leading-none"
+                aria-label={`Remove ${city}`}
+                onClick={() => onChange(values.filter((value) => value !== city))}
+              >
+                ×
+              </button>
+            </span>
+          ))}
         </div>
       )}
     </div>

@@ -275,7 +275,11 @@ describe("CreateOpportunityForm", () => {
     await user.type(cityInput, "Laho");
     expect(screen.getByRole("option", { name: /Lahore/i })).toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: /Lahore/i }));
-    expect(screen.getByRole("button", { name: "Remove Lahore" })).toBeInTheDocument();
+    const lahoreChip = screen.getByRole("button", { name: "Remove Lahore" });
+    expect(lahoreChip.closest(".city-chips")).not.toBeNull();
+    expect(cityInput.compareDocumentPosition(lahoreChip) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    const coverHint = screen.getByText(/appears on the drive card/i);
+    expect(lahoreChip.compareDocumentPosition(coverHint) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(cityInput).toHaveValue("");
 
     await user.type(cityInput, "Kara");
