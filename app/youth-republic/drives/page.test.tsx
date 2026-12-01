@@ -642,6 +642,8 @@ describe("YouthRepublicOpportunitiesPage", () => {
     expect(titleCss).not.toMatch(/line-clamp|text-overflow:\s*ellipsis/);
     expect(titleSlotCss).toMatch(/grid-area:\s*1\s*\/\s*1/);
     expect(titleSlotCss).toMatch(/overflow-wrap:\s*break-word/);
+    const footerCss = css.match(/\.opp-footer \{[^}]+\}/)?.[0] ?? "";
+    expect(footerCss).not.toMatch(/min-height/);
   });
 
   it("shows only restore and delete buttons when an opportunity is archived", async () => {

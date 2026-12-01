@@ -1747,8 +1747,6 @@ h1, h2, h3, h4, h5, h6 {
   gap: .5rem;
   border-top: 1px solid var(--line-subtle);
   padding-top: .75rem;
-  /* Room for a draft note plus a wrapped action row, on every card. */
-  min-height: 5rem;
 }
 
 .opp-draft-note {
