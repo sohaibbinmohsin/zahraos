@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { renderWithSwr } from "@/tests/renderWithSwr";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -6,11 +6,17 @@ import YouthRepublicApplicationsPage from "./page";
 import { getBrowserSupabaseClient } from "@/lib/supabase/browserClient";
 import { fetchStaffToken } from "@/lib/staffToken";
 import * as youthRepublicFunctions from "@/lib/youthRepublicFunctions";
+import type { ApplicationListRow } from "@/lib/youthRepublicFunctions";
+import type { FormDefinition } from "@/lib/forms";
 import * as shell from "@/components/shell/AppShell";
 import { useStaffPermissions, type StaffPermissions } from "@/components/shell/useStaffPermissions";
 
+const navigation = vi.hoisted(() => ({
+  params: new URLSearchParams(),
+}));
+
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => navigation.params,
 }));
 vi.mock("@/lib/supabase/browserClient");
 vi.mock("@/lib/staffToken");
@@ -45,8 +51,62 @@ const allPerms: StaffPermissions = {
   hasChapterPermission: () => true,
 };
 
+function application(over: Partial<ApplicationListRow> & Pick<ApplicationListRow, "id" | "volunteerId" | "opportunityId" | "opportunityName" | "applicantName">): ApplicationListRow {
+  return {
+    volunteerName: over.applicantName ?? "Volunteer",
+    status: "submitted",
+    appliedAt: "2026-01-01T00:00:00Z",
+    applicantEmail: "volunteer@example.com",
+    applicantPhone: "0300-0000000",
+    volunteerStatus: "pending_verification",
+    idDocType: "cnic",
+    answers: {},
+    formSnapshot: null,
+    attachmentIdsByField: {},
+    ...over,
+  };
+}
+
+const beachForm: FormDefinition = {
+  version: 1,
+  fields: [
+    { id: "why", type: "short_text", label: "Why do you want to join?" },
+    {
+      id: "role",
+      type: "select",
+      label: "Campus role",
+      options: [
+        { value: "lead", label: "Lead" },
+        { value: "member", label: "Member" },
+      ],
+    },
+    {
+      id: "shift",
+      type: "radio",
+      label: "Preferred shift",
+      options: [
+        { value: "morning", label: "Morning" },
+        { value: "evening", label: "Evening" },
+      ],
+    },
+    {
+      id: "days",
+      type: "multiselect",
+      label: "Available days",
+      options: [
+        { value: "fri", label: "Friday" },
+        { value: "sat", label: "Saturday" },
+        { value: "sun", label: "Sunday" },
+      ],
+    },
+    { id: "consent", type: "checkbox", label: "I agree to the code of conduct", required: true },
+    { id: "cv", type: "file", label: "Upload your CV" },
+  ],
+};
+
 describe("YouthRepublicApplicationsPage", () => {
   beforeEach(() => {
+    navigation.params = new URLSearchParams();
     vi.mocked(shell.useSelectedOrg).mockReturnValue("org-1");
     vi.mocked(shell.useShellStaffToken).mockReturnValue("staff-jwt");
     vi.mocked(useStaffPermissions).mockReturnValue(allPerms);
@@ -65,6 +125,11 @@ describe("YouthRepublicApplicationsPage", () => {
       total: 1,
     });
     vi.mocked(youthRepublicFunctions.decideApplication).mockReset();
+    vi.mocked(youthRepublicFunctions.getOpportunityDetail).mockResolvedValue({
+      id: "opp-1",
+      name: "Beach Cleanup",
+      applicationForm: { version: 1, fields: [] },
+    } as never);
   });
 
   it("lists applications and decides one when a decision button is clicked", async () => {
@@ -328,6 +393,168 @@ describe("YouthRepublicApplicationsPage", () => {
 
       expect(screen.getByText("YR-2026-000053")).toBeInTheDocument();
       expect(screen.queryByText("YR-2026-000099")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("answer filters", () => {
+    const beachApplications = [
+      application({
+        id: "app-aisha",
+        volunteerId: "vol-1",
+        opportunityId: "opp-1",
+        opportunityName: "Beach Cleanup",
+        applicantName: "Aisha Khan",
+        answers: { shift: "morning", days: ["sat", "sun"], why: "To help", role: "lead", consent: true },
+      }),
+      application({
+        id: "app-bilal",
+        volunteerId: "vol-2",
+        opportunityId: "opp-1",
+        opportunityName: "Beach Cleanup",
+        applicantName: "Bilal Ahmed",
+        answers: { shift: "evening", days: ["sat"] },
+      }),
+      application({
+        id: "app-hina",
+        volunteerId: "vol-3",
+        opportunityId: "opp-1",
+        opportunityName: "Beach Cleanup",
+        applicantName: "Hina Noor",
+        answers: { shift: "morning", days: ["fri"] },
+      }),
+      application({
+        id: "app-cara",
+        volunteerId: "vol-4",
+        opportunityId: "opp-2",
+        opportunityName: "Tree Planting",
+        applicantName: "Cara Iqbal",
+        answers: { shift: "evening", days: ["fri"] },
+      }),
+    ];
+
+    async function chooseDrive(user: ReturnType<typeof userEvent.setup>, name: string) {
+      await user.click(screen.getByRole("combobox", { name: "Filter by drive" }));
+      await user.click(await screen.findByRole("option", { name }));
+    }
+
+    it("filters the selected drive by single-choice and multiple-choice answers, then clears on drive change", async () => {
+      vi.mocked(youthRepublicFunctions.listApplications).mockResolvedValue({
+        applications: beachApplications,
+        total: beachApplications.length,
+      });
+      vi.mocked(youthRepublicFunctions.getOpportunityDetail).mockImplementation(async ({ opportunityId }) => ({
+        id: opportunityId,
+        name: opportunityId === "opp-2" ? "Tree Planting" : "Beach Cleanup",
+        applicationForm: beachForm,
+      }) as never);
+      const user = userEvent.setup();
+      renderWithSwr(<YouthRepublicApplicationsPage />);
+
+      expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Filter by answers" })).not.toBeInTheDocument();
+
+      await chooseDrive(user, "Beach Cleanup");
+      const openFilters = screen.getByRole("button", { name: "Filter by answers" });
+      expect(openFilters).toHaveAttribute("aria-pressed", "false");
+      await user.click(openFilters);
+
+      const dialog = await screen.findByRole("dialog", { name: "Filter applications" });
+      expect(dialog).toHaveClass("drawer", "open");
+      expect(dialog.previousElementSibling).toHaveClass("drawer-backdrop", "open");
+      expect(document.querySelector(".modal-scrim")).toBeNull();
+      const shift = within(dialog).getByRole("group", { name: "Preferred shift" });
+      const days = within(dialog).getByRole("group", { name: "Available days" });
+      expect(within(shift).getByRole("radio", { name: "Morning" })).toBeInTheDocument();
+      expect(within(shift).getByRole("radio", { name: "Evening" })).toBeInTheDocument();
+      expect(within(days).getByRole("checkbox", { name: "Saturday" })).toHaveClass("brand-checkbox");
+      expect(within(dialog).queryByText("Why do you want to join?")).not.toBeInTheDocument();
+      expect(within(dialog).queryByText("Campus role")).not.toBeInTheDocument();
+      expect(within(dialog).queryByText("I agree to the code of conduct")).not.toBeInTheDocument();
+      expect(within(dialog).queryByText("Upload your CV")).not.toBeInTheDocument();
+      expect(within(dialog).queryByRole("radio", { name: "Lead" })).not.toBeInTheDocument();
+
+      await user.click(within(days).getByRole("checkbox", { name: "Saturday" }));
+      await user.click(within(days).getByRole("checkbox", { name: "Sunday" }));
+      expect(screen.getByText("Aisha Khan")).toBeInTheDocument();
+      expect(screen.getByText("Bilal Ahmed")).toBeInTheDocument();
+      expect(screen.queryByText("Hina Noor")).not.toBeInTheDocument();
+
+      await user.click(within(shift).getByRole("radio", { name: "Morning" }));
+      expect(screen.getByText("Aisha Khan")).toBeInTheDocument();
+      expect(screen.queryByText("Bilal Ahmed")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Filter by answers" })).toHaveAttribute("aria-pressed", "true");
+
+      await user.click(within(dialog).getByRole("button", { name: "Clear filters" }));
+      expect(within(shift).getByRole("radio", { name: "Morning" })).not.toBeChecked();
+      expect(within(days).getByRole("checkbox", { name: "Saturday" })).not.toBeChecked();
+      expect(screen.getByText("Bilal Ahmed")).toBeInTheDocument();
+      expect(screen.getByText("Hina Noor")).toBeInTheDocument();
+
+      await user.click(within(shift).getByRole("radio", { name: "Morning" }));
+      await user.click(within(days).getByRole("checkbox", { name: "Saturday" }));
+      expect(screen.queryByText("Bilal Ahmed")).not.toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole("button", { name: "Close drawer" }));
+      expect(screen.queryByRole("dialog", { name: "Filter applications" })).not.toBeInTheDocument();
+
+      await chooseDrive(user, "Tree Planting");
+      expect(await screen.findByText("Cara Iqbal")).toBeInTheDocument();
+      expect(screen.queryByText("Aisha Khan")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Filter by answers" }));
+      const nextDialog = await screen.findByRole("dialog", { name: "Filter applications" });
+      expect(within(nextDialog).getByRole("radio", { name: "Morning" })).not.toBeChecked();
+      expect(within(nextDialog).getByRole("checkbox", { name: "Saturday" })).not.toBeChecked();
+      expect(screen.getByRole("button", { name: "Filter by answers" })).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("says when the selected drive has no choice questions", async () => {
+      vi.mocked(youthRepublicFunctions.listApplications).mockResolvedValue({
+        applications: [
+          application({
+            id: "app-quiet",
+            volunteerId: "vol-9",
+            opportunityId: "opp-quiet",
+            opportunityName: "Quiet Drive",
+            applicantName: "Quiet Applicant",
+          }),
+        ],
+        total: 1,
+      });
+      vi.mocked(youthRepublicFunctions.getOpportunityDetail).mockResolvedValue({
+        id: "opp-quiet",
+        name: "Quiet Drive",
+        applicationForm: {
+          version: 1,
+          fields: [
+            { id: "why", type: "short_text", label: "Why do you want to join?" },
+            { id: "consent", type: "checkbox", label: "I agree to the code of conduct", required: true },
+          ],
+        },
+      } as never);
+      const user = userEvent.setup();
+      renderWithSwr(<YouthRepublicApplicationsPage />);
+
+      expect(await screen.findByText("Quiet Applicant")).toBeInTheDocument();
+      await chooseDrive(user, "Quiet Drive");
+      await user.click(screen.getByRole("button", { name: "Filter by answers" }));
+
+      const dialog = await screen.findByRole("dialog", { name: "Filter applications" });
+      expect(within(dialog).getByText("This drive has no single-choice or multiple-choice questions.")).toBeInTheDocument();
+      expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+      expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+    });
+
+    it("shows a load error inside the same drawer", async () => {
+      vi.mocked(youthRepublicFunctions.getOpportunityDetail).mockRejectedValue(new Error("forbidden"));
+      const user = userEvent.setup();
+      renderWithSwr(<YouthRepublicApplicationsPage />);
+
+      expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
+      await chooseDrive(user, "Beach Cleanup");
+      await user.click(screen.getByRole("button", { name: "Filter by answers" }));
+
+      expect(await screen.findByText("Could not load this drive's form.")).toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: "Filter applications" })).toHaveClass("drawer", "open");
     });
   });
 });

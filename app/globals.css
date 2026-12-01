@@ -1315,6 +1315,22 @@ h1, h2, h3, h4, h5, h6 {
   flex-wrap: wrap;
 }
 
+/* Drive select and the answer-filter icon stay on one row. */
+.drive-filter-row {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+}
+.drive-filter-row .ui-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.answer-filter-btn {
+  flex: 0 0 auto;
+  padding: .4rem .55rem;
+}
+
 /* Stat Grid & Cards */
 .stat-grid {
   display: grid;
@@ -2526,6 +2542,17 @@ input[type="radio"] {
     min-width: 100%;
   }
   .page-toolbar .ui-select { display: block; }
+  .page-toolbar .drive-filter-row {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+  }
+  .page-toolbar .drive-filter-row .ui-select,
+  .page-toolbar .drive-filter-row .answer-filter-btn {
+    width: auto;
+    min-width: 0;
+  }
+  .page-toolbar .drive-filter-row .ui-select { flex: 1 1 auto; }
 
   /* Multi-step drive builder */
   .builder-pane-card { padding: 1rem .85rem; }
