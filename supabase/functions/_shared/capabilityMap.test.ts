@@ -6,7 +6,7 @@ Deno.test("gridToPermissionKeys expands each level", () => {
     drive: "granted", publish: "restricted", triage: "granted", hours: "read_only", team: "granted",
   };
   assertEquals(gridToPermissionKeys(grid), [
-    "applications:read", "applications:update", "hours:read", "opportunities:read", "opportunities:write", "team:write",
+    "applications:read", "applications:update", "hours:read", "opportunities:read", "opportunities:update", "opportunities:write", "team:write",
   ]);
 });
 
