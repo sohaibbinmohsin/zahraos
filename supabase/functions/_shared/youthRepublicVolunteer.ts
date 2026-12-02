@@ -1,22 +1,16 @@
 import { SupabaseClient } from "@supabase/supabase-js";
-import { functionsUrlForModule } from "./moduleBackends.ts";
-import { mintStaffToken } from "../mint-staff-token/handler.ts";
 
 export interface ResolvedYouthRepublicVolunteer {
   volunteerId: string;
   volunteerCode: string;
 }
 
-export async function resolveYouthRepublicVolunteer(
-  supabase: SupabaseClient,
-  staffId: string,
-  platformOwner: boolean,
+export async function lookupYouthRepublicVolunteer(
+  baseUrl: string,
+  staffToken: string,
   organizationId: string,
   volunteerCode: string,
 ): Promise<ResolvedYouthRepublicVolunteer> {
-  const baseUrl = functionsUrlForModule("youth-republic");
-  if (!baseUrl) throw new Error("youth_republic_unconfigured");
-  const staffToken = await mintStaffToken(supabase, staffId, platformOwner);
   const response = await fetch(`${baseUrl.replace(/\/$/, "")}/lookup-youth-republic-member`, {
     method: "POST",
     headers: {
@@ -33,6 +27,28 @@ export async function resolveYouthRepublicVolunteer(
   const code = typeof body.volunteerCode === "string" ? body.volunteerCode : volunteerCode.trim();
   if (!volunteerId) throw new Error("volunteer_not_found");
   return { volunteerId, volunteerCode: code };
+}
+
+export async function resolveYouthRepublicVolunteer(
+  supabase: SupabaseClient,
+  staffId: string,
+  platformOwner: boolean,
+  organizationId: string,
+  volunteerCode: string,
+): Promise<ResolvedYouthRepublicVolunteer> {
+  // Loaded by a variable so the Next.js typecheck, which imports these
+  // handlers from tests, does not pull the Deno JWT signer into the app build.
+  const specifier = "./youthRepublicVolunteerLink.ts";
+  const link = await import(specifier) as {
+    resolveYouthRepublicVolunteerForStaff: typeof resolveYouthRepublicVolunteer;
+  };
+  return link.resolveYouthRepublicVolunteerForStaff(
+    supabase,
+    staffId,
+    platformOwner,
+    organizationId,
+    volunteerCode,
+  );
 }
 
 export function volunteerLinkError(error: unknown): Error {
