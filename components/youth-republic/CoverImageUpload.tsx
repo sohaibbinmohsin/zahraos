@@ -36,7 +36,10 @@ async function uploadCoverBlob(blob: Blob, staffToken: string): Promise<string> 
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || typeof payload.publicUrl !== "string") {
-      throw directError instanceof Error ? directError : new Error(payload.error || "Upload failed.");
+      if (typeof payload.error === "string" && payload.error) {
+        throw new Error(payload.error);
+      }
+      throw directError instanceof Error ? directError : new Error("Upload failed.");
     }
     return payload.publicUrl;
   }
@@ -67,6 +70,7 @@ export function CoverImageUpload({
   onRemoved,
 }: CoverImageUploadProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadInFlightRef = useRef(false);
   const [cropState, setCropState] = useState<CropState | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,12 +120,14 @@ export function CoverImageUpload({
   // ---- crop + upload ----
   const handleCropComplete = useCallback(
     async (croppedBlob: Blob) => {
+      if (uploadInFlightRef.current) return;
       if (croppedBlob.size > MAX_OUTPUT_BYTES) {
         setError("Image could not be compressed enough — try a simpler photo.");
         setCropState(null);
         return;
       }
 
+      uploadInFlightRef.current = true;
       setIsUploading(true);
       setError(null);
       try {
@@ -138,6 +144,7 @@ export function CoverImageUpload({
       } catch (err) {
         setError(err instanceof Error ? err.message : "Upload failed.");
       } finally {
+        uploadInFlightRef.current = false;
         setIsUploading(false);
       }
     },

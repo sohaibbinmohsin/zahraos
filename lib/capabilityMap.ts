@@ -44,10 +44,10 @@ export const RESTRICTED_GRID: CapabilityGrid = {
 };
 
 const RULES: Record<CapabilityKey, { granted: string[]; read_only: string[] }> = {
-  drive:          { granted: ["opportunities:write", "opportunities:read"], read_only: ["opportunities:read"] },
-  publish:        { granted: ["noticeboard:write"],                        read_only: ["noticeboard:read"] },
-  triage:         { granted: ["applications:update", "applications:read"],  read_only: ["applications:read"] },
-  hours:          { granted: ["hours:update", "hours:read"],               read_only: ["hours:read"] },
+  drive:          { granted: ["opportunities:write", "opportunities:update", "opportunities:read"], read_only: ["opportunities:read"] },
+  publish:        { granted: ["noticeboard:write"],                                                read_only: ["noticeboard:read"] },
+  triage:         { granted: ["applications:update", "applications:read"],                         read_only: ["applications:read"] },
+  hours:          { granted: ["hours:update", "hours:write", "hours:read"],                        read_only: ["hours:read"] },
   volunteers:     { granted: ["volunteers:read"],                          read_only: ["volunteers:read"] },
   org_governance: { granted: ["chapters:write", "chapters:read"],          read_only: ["chapters:read"] },
   members:        { granted: ["members:write", "members:read"],             read_only: ["members:read"] },
@@ -75,7 +75,7 @@ export function permissionKeysToGrid(keys: string[]): CapabilityGrid {
   const grid = { ...RESTRICTED_GRID };
 
   // Youth Republic capabilities
-  if (has("opportunities:write")) grid.drive = "granted";
+  if (has("opportunities:write") || has("opportunities:update")) grid.drive = "granted";
   else if (has("opportunities:read")) grid.drive = "read_only";
 
   if (has("noticeboard:write")) grid.publish = "granted";
@@ -84,7 +84,7 @@ export function permissionKeysToGrid(keys: string[]): CapabilityGrid {
   if (has("applications:update")) grid.triage = "granted";
   else if (has("applications:read")) grid.triage = "read_only";
 
-  if (has("hours:update")) grid.hours = "granted";
+  if (has("hours:update") || has("hours:write")) grid.hours = "granted";
   else if (has("hours:read")) grid.hours = "read_only";
 
   if (has("volunteers:read") || has("volunteers:update")) grid.volunteers = "read_only";

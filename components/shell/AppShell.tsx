@@ -430,7 +430,12 @@ export function AppShell({
         // refresh token. Don't clear the cookies on that second case.
         if (cancelled || !token) return;
         setAccessToken((current) => (current === token ? current : token));
-        await fetchStaffToken(token);
+        const refreshed = await fetchStaffToken(token);
+        const decoded = decodeStaffTokenClaims(refreshed);
+        if (cancelled) return;
+        setStaffToken(refreshed);
+        setClaims(decoded);
+        setPlatformOwner(decoded.platformOwner);
       } catch (err) {
         if (cancelled) return;
         if (staffWasRevoked(err)) await signOutRevokedStaff();

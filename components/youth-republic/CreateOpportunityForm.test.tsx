@@ -381,7 +381,7 @@ describe("CreateOpportunityForm", () => {
     expect(screen.getAllByTitle("Drag to reorder questions").length).toBe(2);
   });
 
-  it("chapter-scoped writer sees only scoped chapters, no org-wide option, and submits that chapterId", async () => {
+  it("single-chapter scoped lead is locked to their own chapter and submits that chapterId", async () => {
     vi.mocked(appShell.useStaffClaims).mockReturnValue(
       makeClaims({ "opportunities:write": ["lums"] }),
     );
@@ -404,19 +404,15 @@ describe("CreateOpportunityForm", () => {
       />,
     );
 
-    // Chapter options load from listChapters, filtered to the write scope.
     const chapterSelect = screen.getByLabelText("Chapter");
-    await user.click(chapterSelect);
-    await screen.findByRole("option", { name: "Rizq LUMS" });
-    expect(screen.queryByRole("option", { name: "Rizq NUST" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /Org-wide/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("option", { name: "Rizq LUMS" }));
+    await waitFor(() => expect(chapterSelect).toHaveTextContent("Rizq LUMS"));
+    expect(chapterSelect).toBeDisabled();
+    expect(screen.getByText(/Locked to your assigned chapter/i)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Name"), "LUMS Blood Drive");
     await selectCustomOption(user, "Type", "Healthcare & Emergency Relief");
     await fillStep1(user);
     await user.click(screen.getByRole("button", { name: /Proceed to Application Form Builder/i }));
-    // Publishing requires at least one Step 2 question.
     await user.click(screen.getByRole("button", { name: /\+ Add Question/i }));
     await user.click(screen.getByRole("button", { name: /Preview Live Volunteer Experience/i }));
     await user.click(screen.getByRole("button", { name: "Create drive" }));
@@ -428,6 +424,111 @@ describe("CreateOpportunityForm", () => {
       );
       expect(onCreated).toHaveBeenCalled();
     });
+  });
+
+  it("multi-chapter scoped city lead sees only their assigned chapters and no org-wide option", async () => {
+    vi.mocked(appShell.useStaffClaims).mockReturnValue(
+      makeClaims({ "opportunities:write": ["lums", "ivy"] }),
+    );
+    vi.mocked(platformFunctions.listChapters).mockResolvedValue({
+      chapters: [
+        { id: "lums", name: "Rizq LUMS", city: "Lahore", status: "active" },
+        { id: "ivy", name: "Rizq IVY Chapter", city: "Lahore", status: "active" },
+        { id: "nust", name: "Rizq NUST", city: "Islamabad", status: "active" },
+      ],
+    });
+    vi.mocked(youthRepublicFunctions.createOpportunity).mockResolvedValue({ opportunityId: "opp-city" });
+    const onCreated = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <CreateOpportunityForm
+        organizationId="org-1"
+        staffToken="staff-jwt"
+        accessToken="platform-token"
+        onCreated={onCreated}
+      />,
+    );
+
+    const chapterSelect = screen.getByLabelText("Chapter");
+    await waitFor(() => expect(chapterSelect).toHaveTextContent("Rizq LUMS"));
+    expect(chapterSelect).toBeEnabled();
+    await user.click(chapterSelect);
+    expect(await screen.findByRole("option", { name: "Rizq LUMS" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Rizq IVY Chapter" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Rizq NUST" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Org-wide/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "Rizq IVY Chapter" }));
+
+    await user.type(screen.getByLabelText("Name"), "IVY Kickoff");
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => {
+      expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "IVY Kickoff", chapterId: "ivy", statusOverride: "draft" }),
+        "staff-jwt",
+      );
+      expect(onCreated).toHaveBeenCalled();
+    });
+  });
+
+  it("prevents duplicate drive creation when clicking Save draft rapidly multiple times", async () => {
+    let resolveCreate!: (val: { opportunityId: string }) => void;
+    vi.mocked(youthRepublicFunctions.createOpportunity).mockImplementation(
+      () => new Promise((resolve) => { resolveCreate = resolve; }),
+    );
+    const onCreated = vi.fn();
+    const user = userEvent.setup();
+
+    render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={onCreated} />);
+
+    await user.type(screen.getByLabelText("Name"), "Kickoff Session");
+    const { fireEvent } = await import("@testing-library/react");
+    const saveBtn = screen.getByRole("button", { name: "Save draft" });
+    // Fire multiple synchronous clicks before the first request resolves.
+    fireEvent.click(saveBtn);
+    fireEvent.click(saveBtn);
+    fireEvent.click(saveBtn);
+    fireEvent.click(saveBtn);
+
+    expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledTimes(1);
+    resolveCreate({ opportunityId: "opp-once" });
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+  });
+
+  it("creates a drive with a cover image atomically without a follow-up updateOpportunity call", async () => {
+    vi.mocked(youthRepublicFunctions.createOpportunity).mockResolvedValue({ opportunityId: "opp-with-cover" });
+    const onCreated = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <CreateOpportunityForm
+        organizationId="org-1"
+        staffToken="staff-jwt"
+        accessToken={null}
+        onCreated={onCreated}
+        initialOpportunity={{
+          name: "Cover Draft",
+          type: "community",
+          coverImageUrl: "https://yr-assets.themohsinproject.org/opportunity_covers/s1/pic.webp",
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() => {
+      expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Cover Draft",
+          coverImageUrl: "https://yr-assets.themohsinproject.org/opportunity_covers/s1/pic.webp",
+          statusOverride: "draft",
+        }),
+        "staff-jwt",
+      );
+      expect(onCreated).toHaveBeenCalledTimes(1);
+    });
+    expect(youthRepublicFunctions.updateOpportunity).not.toHaveBeenCalled();
   });
 
   it("unrestricted writer sees all active chapters plus an org-wide option and submits chapterId null when org-wide", async () => {

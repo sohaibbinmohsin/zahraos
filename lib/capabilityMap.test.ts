@@ -43,6 +43,7 @@ describe("capabilityMap", () => {
       "inquiries:read",
       "inquiries:write",
       "opportunities:read",
+      "opportunities:update",
       "opportunities:write",
       "team:write",
     ]);

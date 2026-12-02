@@ -1201,7 +1201,6 @@ describe("Comprehensive Roles & Permissions Automated Test Matrix", () => {
 
     it("Lahore Coordinator in CreateOpportunityForm only sees Lahore chapter and no org-wide option", async () => {
       setupRoleEnvironment(ROLES.CHAPTER_COORDINATOR_LHR);
-      const user = userEvent.setup();
 
       render(
         <CreateOpportunityForm
@@ -1213,10 +1212,9 @@ describe("Comprehensive Roles & Permissions Automated Test Matrix", () => {
       );
 
       const chapterSelect = screen.getByLabelText("Chapter");
-      await user.click(chapterSelect);
-
-      // Scoped option should be present
-      expect(screen.getByRole("option", { name: "Lahore Chapter" })).toBeInTheDocument();
+      await waitFor(() => expect(chapterSelect).toHaveTextContent("Lahore Chapter"));
+      expect(chapterSelect).toBeDisabled();
+      expect(screen.getByText(/Locked to your assigned chapter/i)).toBeInTheDocument();
 
       // Org-wide and other chapters must be absent
       expect(screen.queryByRole("option", { name: /Org-wide/i })).not.toBeInTheDocument();

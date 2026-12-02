@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createOpportunity, updateOpportunity, type CreateOpportunityPayload } from "@/lib/youthRepublicFunctions";
 import { listChapters, type ChapterRow } from "@/lib/platformFunctions";
 import { VolunteerApplyPreview } from "@/components/youth-republic/VolunteerApplyPreview";
@@ -139,16 +139,34 @@ export function CreateOpportunityForm({
 
   const isEditMode = Boolean(initialOpportunity?.id);
 
-  // Chapter scoping — a caller whose `opportunities:write` is chapter-scoped may
-  // only create drives inside their scoped chapters (required); an unrestricted
-  // caller may pick any active chapter or leave the drive org-wide.
-  const writeScopeChapters = claims?.moduleAccess?.find(
+  // Chapter scoping — a caller whose `opportunities:write` (or `:update`) is
+  // chapter-scoped may only create drives inside their assigned chapter(s);
+  // an unrestricted caller may pick any active chapter or leave it org-wide.
+  const yrAccess = claims?.moduleAccess?.find(
     (m) => m.organizationId === organizationId && m.module === "youth-republic",
-  )?.chapterScopes?.["opportunities:write"];
-  const isChapterScoped = Array.isArray(writeScopeChapters) && writeScopeChapters.length > 0;
+  );
+  const rawWriteScopeChapters =
+    yrAccess?.chapterScopes?.["opportunities:write"] ??
+    yrAccess?.chapterScopes?.["opportunities:update"];
+  const writeScopeChapters = Array.isArray(rawWriteScopeChapters)
+    ? rawWriteScopeChapters.filter((id): id is string => Boolean(id))
+    : [];
+  const isChapterScoped = !claims?.platformOwner && writeScopeChapters.length > 0;
+  const writeScopeKey = writeScopeChapters.join(",");
 
   const [chapters, setChapters] = useState<ChapterRow[]>([]);
-  const [chapterId, setChapterId] = useState<string>(initialOpportunity?.chapterId ?? "");
+  const [chapterId, setChapterId] = useState<string>(
+    () => initialOpportunity?.chapterId ?? (isChapterScoped ? (writeScopeChapters[0] ?? "") : ""),
+  );
+
+  useEffect(() => {
+    if (!isChapterScoped || isEditMode) return;
+    setChapterId((current) => {
+      if (current && writeScopeChapters.includes(current)) return current;
+      return writeScopeChapters[0] ?? "";
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isChapterScoped, writeScopeKey, isEditMode]);
 
   useEffect(() => {
     if (!organizationId || !accessToken) return;
@@ -158,9 +176,12 @@ export function CreateOpportunityForm({
         if (cancelled) return;
         const active = res.chapters.filter((c) => c.status === "active" || c.id === initialOpportunity?.chapterId);
         setChapters(active);
-        if (isChapterScoped && !chapterId && !initialOpportunity?.chapterId) {
-          const first = active.find((c) => writeScopeChapters!.includes(c.id));
-          if (first) setChapterId(first.id);
+        if (isChapterScoped && !initialOpportunity?.chapterId) {
+          const scopedActive = active.filter((c) => writeScopeChapters.includes(c.id));
+          setChapterId((current) => {
+            if (current && scopedActive.some((c) => c.id === current)) return current;
+            return scopedActive[0]?.id ?? writeScopeChapters[0] ?? "";
+          });
         }
       })
       .catch(() => {
@@ -169,20 +190,28 @@ export function CreateOpportunityForm({
     return () => {
       cancelled = true;
     };
-  }, [organizationId, accessToken]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [organizationId, accessToken, isChapterScoped, writeScopeKey, initialOpportunity?.chapterId]);
 
   const chapterOptions = isChapterScoped
-    ? chapters.filter((c) => writeScopeChapters!.includes(c.id))
+    ? chapters.filter((c) => writeScopeChapters.includes(c.id))
     : chapters;
 
   const knownChapters = [...chapterOptions];
-  if (chapterId && !knownChapters.some((c) => c.id === chapterId)) {
-    knownChapters.unshift({ id: chapterId, name: chapterId, status: "active", city: null } as ChapterRow);
+  const fallbackChapterId = isChapterScoped && !isEditMode
+    ? (chapterId && writeScopeChapters.includes(chapterId) ? chapterId : writeScopeChapters[0] ?? "")
+    : chapterId;
+  if (fallbackChapterId && !knownChapters.some((c) => c.id === fallbackChapterId)) {
+    knownChapters.unshift({ id: fallbackChapterId, name: fallbackChapterId, status: "active", city: null } as ChapterRow);
   }
   const chapterSelectOptions: SelectOption[] = [
     ...(!isChapterScoped ? [{ value: "", label: "Org-wide (no chapter)" }] : []),
     ...knownChapters.map((c) => ({ value: c.id, label: c.name })),
   ];
+  const isChapterLocked =
+    isChapterScoped &&
+    writeScopeChapters.length === 1 &&
+    (!isEditMode || initialOpportunity?.chapterId === writeScopeChapters[0]);
 
   // Step 1: Specs
   const [name, setName] = useState(initialOpportunity?.name ?? "");
@@ -232,6 +261,10 @@ export function CreateOpportunityForm({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [busyAction, setBusyAction] = useState<"archive" | "save" | null>(null);
+  const saveInFlightRef = useRef(false);
+  const createdOpportunityIdRef = useRef<string | null>(null);
+  const [createdOpportunityId, setCreatedOpportunityId] = useState<string | null>(null);
+  const activeOpportunityId = initialOpportunity?.id ?? createdOpportunityIdRef.current ?? createdOpportunityId;
   // Set once the user tries to leave Step 1 with gaps — reveals per-field hints.
   const [showStep1Errors, setShowStep1Errors] = useState(false);
 
@@ -348,7 +381,7 @@ export function CreateOpportunityForm({
   const isLive = Boolean(initialOpportunity?.id && initialOpportunity.computedStatus !== "draft");
 
   async function handleToggleArchive() {
-    if (!initialOpportunity?.id) return;
+    if (!initialOpportunity?.id || saveInFlightRef.current) return;
     const archiving = !initialOpportunity.deactivatedAt;
     if (
       archiving &&
@@ -361,6 +394,8 @@ export function CreateOpportunityForm({
     ) {
       return;
     }
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
     setSubmitting(true);
     setBusyAction("archive");
     try {
@@ -377,6 +412,7 @@ export function CreateOpportunityForm({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update archive status");
     } finally {
+      saveInFlightRef.current = false;
       setSubmitting(false);
       setBusyAction(null);
     }
@@ -396,7 +432,11 @@ export function CreateOpportunityForm({
   }
 
   async function handleSave(isDraft: boolean = false) {
+    if (saveInFlightRef.current) return;
     setError(null);
+    const resolvedChapterId = isChapterScoped && !activeOpportunityId
+      ? (chapterId && writeScopeChapters.includes(chapterId) ? chapterId : writeScopeChapters[0] ?? "")
+      : chapterId;
     if (!name.trim()) {
       setError("Drive name is required");
       setCurrentStep(1);
@@ -417,7 +457,7 @@ export function CreateOpportunityForm({
       setCurrentStep(1);
       return;
     }
-    if (!initialOpportunity?.id && isChapterScoped && !chapterId) {
+    if (!activeOpportunityId && isChapterScoped && !resolvedChapterId) {
       setError("Chapter is required");
       setCurrentStep(1);
       return;
@@ -430,7 +470,7 @@ export function CreateOpportunityForm({
       const lineCount = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean).length;
       const step1Incomplete =
         !name.trim() ||
-        (isChapterScoped && !chapterId) ||
+        (isChapterScoped && !resolvedChapterId) ||
         (!isOnline && cities.length === 0) ||
         (capacity !== undefined && Number(capacity) < 1) ||
         !applicationOpenAt || !applicationDeadline || !activityStartAt ||
@@ -449,6 +489,7 @@ export function CreateOpportunityForm({
       }
     }
 
+    saveInFlightRef.current = true;
     setSubmitting(true);
     setBusyAction("save");
     try {
@@ -476,16 +517,17 @@ export function CreateOpportunityForm({
         applicationForm: fields.length > 0 ? { version: 1 as const, fields } : undefined,
       };
 
-      if (initialOpportunity?.id) {
+      const targetOpportunityId = initialOpportunity?.id ?? createdOpportunityIdRef.current;
+      if (targetOpportunityId) {
         await updateOpportunity(
           {
-            opportunityId: initialOpportunity.id,
+            opportunityId: targetOpportunityId,
             organizationId,
             name: name.trim(),
-            chapterId: chapterId || null,
+            chapterId: resolvedChapterId || null,
             type,
             coverImageUrl: coverImageUrl ?? null,
-            ...(initialOpportunity.computedStatus === "draft" && !isDraft ? { statusOverride: "open" } : {}),
+            ...(initialOpportunity?.computedStatus === "draft" && !isDraft ? { statusOverride: "open" } : {}),
             ...common,
           },
           staffToken,
@@ -496,25 +538,17 @@ export function CreateOpportunityForm({
           organizationId,
           name: name.trim(),
           type,
-          chapterId: chapterId || null,
+          chapterId: resolvedChapterId || null,
           ...common,
-          // Create as a draft in one atomic call so a half-created opportunity
-          // never leaks to the volunteer noticeboard.
+          // Create in one atomic call (including draft status and cover image)
+          // so a half-created drive never leaks or duplicates on retry.
           ...(isDraft ? { statusOverride: "draft" } : {}),
           ...(coverImageUrl ? { coverImageUrl } : {}),
         };
         const created = await createOpportunity(payload, staffToken);
-        // Older create-opportunity builds ignore coverImageUrl. Persist it with
-        // the update that already stores cover_image_url.
-        if (coverImageUrl && created?.opportunityId) {
-          await updateOpportunity(
-            {
-              opportunityId: created.opportunityId,
-              organizationId,
-              coverImageUrl,
-            },
-            staffToken,
-          );
+        if (created?.opportunityId) {
+          createdOpportunityIdRef.current = created.opportunityId;
+          setCreatedOpportunityId(created.opportunityId);
         }
         showToast(isDraft ? "Drive draft saved." : "Drive published to Noticeboard.");
       }
@@ -522,6 +556,7 @@ export function CreateOpportunityForm({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save drive");
     } finally {
+      saveInFlightRef.current = false;
       setSubmitting(false);
       setBusyAction(null);
     }
@@ -693,10 +728,18 @@ export function CreateOpportunityForm({
               </label>
               <Select
                 id="oppChapter"
-                value={chapterId}
+                value={fallbackChapterId}
                 onChange={setChapterId}
                 options={chapterSelectOptions}
+                disabled={isChapterLocked}
               />
+              {isChapterScoped && (
+                <p className="field-hint">
+                  {isChapterLocked
+                    ? "Locked to your assigned chapter."
+                    : "Restricted to your assigned chapters."}
+                </p>
+              )}
               {fieldError("chapter")}
             </div>
           </div>
@@ -795,7 +838,7 @@ export function CreateOpportunityForm({
             </p>
             <div style={{ maxWidth: "480px" }}>
               <CoverImageUpload
-                opportunityId={initialOpportunity?.id}
+                opportunityId={activeOpportunityId ?? undefined}
                 organizationId={organizationId}
                 staffToken={staffToken || accessToken || ""}
                 currentCoverUrl={coverImageUrl}
