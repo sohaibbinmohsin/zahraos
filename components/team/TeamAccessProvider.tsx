@@ -22,6 +22,7 @@ export interface TeamMember {
   enforce2fa: boolean;
   expiresAt: string | null;
   platformOwner?: boolean;
+  youthRepublicVolunteerCode?: string | null;
   assignments: MemberAssignment[];
 }
 export interface TeamRole {
@@ -331,7 +332,7 @@ export function TeamAccessProvider({ children }: { children: React.ReactNode }) 
       if (staffIds.length > 0) {
         const { data } = await supabase
           .from("staff")
-          .select("id, full_name, email, status, deactivated_at, expires_at, platform_owner")
+          .select("id, full_name, email, status, deactivated_at, expires_at, platform_owner, youth_republic_volunteer_code")
           .in("id", staffIds);
         staffRows = data ?? [];
       }
@@ -352,6 +353,7 @@ export function TeamAccessProvider({ children }: { children: React.ReactNode }) 
         enforce2fa: enforce2faByStaff.get(s.id as string) ?? true,
         expiresAt: (s.expires_at as string) ?? null,
         platformOwner: Boolean(s.platform_owner),
+        youthRepublicVolunteerCode: (s.youth_republic_volunteer_code as string | null) ?? null,
         assignments: assignmentsByStaff.get(s.id as string) ?? [],
       })));
 

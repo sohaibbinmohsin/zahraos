@@ -9,6 +9,7 @@ import { fetchStaffToken } from "@/lib/staffToken";
 import * as youthRepublicFunctions from "@/lib/youthRepublicFunctions";
 import * as shell from "@/components/shell/AppShell";
 import { useStaffPermissions, type StaffPermissions } from "@/components/shell/useStaffPermissions";
+import * as platformFunctions from "@/lib/platformFunctions";
 
 vi.mock("@/lib/supabase/browserClient");
 vi.mock("@/lib/staffToken");
@@ -16,9 +17,13 @@ vi.mock("@/lib/youthRepublicFunctions");
 vi.mock("@/components/shell/useStaffPermissions", () => ({
   useStaffPermissions: vi.fn(),
 }));
+vi.mock("@/lib/platformFunctions", () => ({
+  decideHoursApproval: vi.fn(),
+  commitHoursApproval: vi.fn(),
+}));
 vi.mock("@/components/shell/AppShell", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/shell/AppShell")>();
-  return { ...actual, useSelectedOrg: vi.fn(), useShellStaffToken: vi.fn() };
+  return { ...actual, useSelectedOrg: vi.fn(), useShellStaffToken: vi.fn(), useShellAccessToken: vi.fn() };
 });
 
 const allPerms: StaffPermissions = {
@@ -47,6 +52,11 @@ describe("YouthRepublicHoursPage", () => {
   beforeEach(() => {
     vi.mocked(shell.useSelectedOrg).mockReturnValue("org-1");
     vi.mocked(shell.useShellStaffToken).mockReturnValue("staff-jwt");
+    vi.mocked(shell.useShellAccessToken).mockReturnValue("platform-token");
+    vi.mocked(platformFunctions.decideHoursApproval).mockResolvedValue({
+      decisions: [{ id: "ah-1", canApprove: true }, { id: "ah-2", canApprove: true }],
+    });
+    vi.mocked(platformFunctions.commitHoursApproval).mockResolvedValue({ activityHoursId: "ah-1" });
     vi.mocked(useStaffPermissions).mockReturnValue(allPerms);
     vi.mocked(getBrowserSupabaseClient).mockReturnValue({
       auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "platform-token" } } }) },
@@ -74,19 +84,19 @@ describe("YouthRepublicHoursPage", () => {
   });
 
   it("lists activity hours and verifies a row when Verify is clicked, passing the required decision field", async () => {
-    vi.mocked(youthRepublicFunctions.verifyHours).mockResolvedValue({ activityHoursId: "ah-1" });
     const user = userEvent.setup();
 
     renderWithSwr(<YouthRepublicHoursPage />);
 
     expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await user.click(await screen.findByRole("button", { name: "Verify" }));
 
     await waitFor(() => {
-      expect(youthRepublicFunctions.verifyHours).toHaveBeenCalledWith(
-        { activityHoursId: "ah-1", decision: "verified", hoursVerified: 5 },
-        "staff-jwt",
+      expect(platformFunctions.commitHoursApproval).toHaveBeenCalledWith(
+        { organizationId: "org-1", activityHoursId: "ah-1", decision: "verified", hoursVerified: 5 },
+        "platform-token",
       );
+      expect(youthRepublicFunctions.verifyHours).not.toHaveBeenCalled();
     });
   });
 
@@ -116,20 +126,19 @@ describe("YouthRepublicHoursPage", () => {
 
   it("shows a spinner and loading label on the Verify button while the server call is in flight", async () => {
     let resolve: (v: { activityHoursId: string }) => void = () => {};
-    vi.mocked(youthRepublicFunctions.verifyHours).mockImplementation(
+    vi.mocked(platformFunctions.commitHoursApproval).mockImplementation(
       () => new Promise((r) => { resolve = r; }),
     );
     const user = userEvent.setup();
 
     renderWithSwr(<YouthRepublicHoursPage />);
-    await screen.findByText("Aisha Khan");
-    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await user.click(await screen.findByRole("button", { name: "Verify" }));
 
     const busy = await screen.findByRole("button", { name: /Accrediting/ });
     expect(busy).toHaveAttribute("aria-busy", "true");
 
     resolve({ activityHoursId: "ah-1" });
-    await waitFor(() => expect(youthRepublicFunctions.verifyHours).toHaveBeenCalled());
+    await waitFor(() => expect(platformFunctions.commitHoursApproval).toHaveBeenCalled());
   });
 
   it("loads participants for the selected opportunity so bulk-assign can offer them", async () => {
@@ -169,6 +178,31 @@ describe("YouthRepublicHoursPage", () => {
 
       expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Bulk-Assign Hours/i })).not.toBeInTheDocument();
+    });
+
+    it("tells a member without a Youth Republic id to contact an admin", async () => {
+      vi.mocked(platformFunctions.decideHoursApproval).mockResolvedValue({
+        decisions: [{ id: "ah-1", canApprove: false }],
+        volunteerIdRequired: true,
+      });
+      renderWithSwr(<YouthRepublicHoursPage />);
+
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "Contact an admin to add your Youth Republic id before you can verify hours.",
+      );
+      expect(screen.queryByRole("button", { name: "Verify" })).not.toBeInTheDocument();
+    });
+
+    it("hides Verify and Adjust Hours on a row the approval chain does not assign to this person", async () => {
+      vi.mocked(platformFunctions.decideHoursApproval).mockResolvedValue({
+        decisions: [{ id: "ah-1", canApprove: false }],
+      });
+      renderWithSwr(<YouthRepublicHoursPage />);
+
+      expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Verify" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Adjust Hours" })).not.toBeInTheDocument();
+      expect(screen.getByText("Read-only")).toBeInTheDocument();
     });
 
     it("hides row actions (Verify, Adjust Hours) and renders Read-only badge when user lacks canApproveHours", async () => {

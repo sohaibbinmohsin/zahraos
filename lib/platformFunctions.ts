@@ -215,6 +215,7 @@ export interface InviteStaffMemberPayload {
   phone?: string;
   roles: RoleAssignmentPayload[];
   expiresAt?: string | null;
+  youthRepublicVolunteerCode?: string | null;
 }
 export interface InviteStaffMemberResponse {
   staffId: string;
@@ -251,6 +252,7 @@ export interface UpdateStaffAccessPayload {
   roles: RoleAssignmentPayload[];
   status: "active" | "invited" | "deactivated";
   expiresAt?: string | null;
+  youthRepublicVolunteerCode?: string | null;
 }
 export interface UpdateStaffAccessResponse { staffId: string }
 export function updateStaffAccess(payload: UpdateStaffAccessPayload, accessToken: string) {
@@ -495,6 +497,39 @@ export async function requestPublicAssetUpload(
 
 export interface ListAuditLogsPayload {
   organizationId: string;
+}
+
+export interface HoursApprovalDecision {
+  id: string;
+  canApprove: boolean;
+}
+
+export function decideHoursApproval(
+  payload: { organizationId: string; activityHoursIds: string[] },
+  accessToken: string,
+) {
+  return callFunction<{ decisions: HoursApprovalDecision[]; volunteerIdRequired?: boolean }>(
+    "hours-approval",
+    { ...payload, mode: "decide" },
+    accessToken,
+  );
+}
+
+export function commitHoursApproval(
+  payload: {
+    organizationId: string;
+    activityHoursId: string;
+    decision: "verified" | "rejected";
+    hoursVerified?: number;
+    rejectionReason?: string;
+  },
+  accessToken: string,
+) {
+  return callFunction<{ activityHoursId: string }>(
+    "hours-approval",
+    { ...payload, mode: "commit" },
+    accessToken,
+  );
 }
 
 export async function listAuditLogs(

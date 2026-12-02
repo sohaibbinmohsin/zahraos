@@ -562,6 +562,7 @@ export interface VerifyHoursPayload {
   decision: "verified" | "rejected";
   hoursVerified?: number;
   rejectionReason?: string;
+  approvalGrant: string;
 }
 export function verifyHours(payload: VerifyHoursPayload, staffToken: string) {
   return callYouthRepublicFunction<{ activityHoursId: string }>("verify-hours", payload, staffToken);

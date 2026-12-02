@@ -7,6 +7,7 @@ import {
   prepareEmailForNewStaffAccount,
 } from "../_shared/staffIdentity.ts";
 import { temporaryPassword } from "../_shared/temporaryPassword.ts";
+import { resolveYouthRepublicVolunteer, volunteerLinkError } from "../_shared/youthRepublicVolunteer.ts";
 
 export interface RoleAssignmentInput {
   roleId: string;
@@ -22,6 +23,7 @@ export interface InviteStaffMemberInput {
   phone?: string;
   roles: RoleAssignmentInput[];
   expiresAt?: string | null;
+  youthRepublicVolunteerCode?: string | null;
   /** @deprecated no email/2FA flow — accepted for backward compatibility, ignored. */
   sendActivationEmail?: boolean;
   /** @deprecated ignored. */
@@ -63,6 +65,8 @@ export async function inviteStaffMember(
     }
   }
 
+  const volunteer = await linkedVolunteer(supabase, callerStaffId, callerPlatformOwner, input.organizationId, input.youthRepublicVolunteerCode);
+
   const tempPassword = temporaryPassword();
   // Drops a banned auth user left behind by a previous remove, and refuses
   // when a live account already holds this email.
@@ -81,10 +85,15 @@ export async function inviteStaffMember(
   const { data: staff, error: staffError } = await supabase.from("staff").insert({
     auth_user_id: authUser.user.id, full_name: input.fullName, email,
     status: "active", must_change_password: true, expires_at: input.expiresAt ?? null,
+    youth_republic_volunteer_id: volunteer?.volunteerId ?? null,
+    youth_republic_volunteer_code: volunteer?.volunteerCode ?? null,
   }).select("id").single();
   if (staffError) {
     if (staffError.code === "23505" && /email/i.test(staffError.message ?? "")) {
       throw new Error(EMAIL_ALREADY_REGISTERED);
+    }
+    if (staffError.code === "23505" && /youth_republic_volunteer/i.test(staffError.message ?? "")) {
+      throw new Error("That Youth Republic id is already linked to another team member.");
     }
     throw staffError;
   }
@@ -146,6 +155,22 @@ export async function inviteStaffMember(
   });
 
   return { staffId: staff.id, invitationId: invite.id, temporaryPassword: tempPassword };
+}
+
+async function linkedVolunteer(
+  supabase: SupabaseClient,
+  callerStaffId: string,
+  callerPlatformOwner: boolean,
+  organizationId: string,
+  volunteerCode: string | null | undefined,
+) {
+  const code = volunteerCode?.trim();
+  if (!code) return null;
+  try {
+    return await resolveYouthRepublicVolunteer(supabase, callerStaffId, callerPlatformOwner, organizationId, code);
+  } catch (error) {
+    throw volunteerLinkError(error);
+  }
 }
 
 async function moduleId(supabase: SupabaseClient): Promise<string> {
