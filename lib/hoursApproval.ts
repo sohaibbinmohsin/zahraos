@@ -30,12 +30,17 @@ export type ChainRole =
   | typeof ROLE_CITY_LEAD
   | typeof ROLE_CHAPTER_LEAD;
 
+export const YOUTH_REPUBLIC_ID_REQUIRED_MESSAGE =
+  "Contact an admin to add your Youth Republic id before you can verify hours.";
+
 export interface ApprovalPerson {
   email: string | null;
   platformOwner: boolean;
   orgTier: string | null;
   roleNames: string[];
   hasYouthRepublicAccess: boolean;
+  /** Youth Republic volunteer account linked by an account creator. */
+  volunteerId: string | null;
   /** null means every city (org-wide City Lead). An empty list covers none. */
   cityLeadCities: string[] | null;
   /** null means every chapter (org-wide Chapter Lead). An empty list covers none. */
@@ -45,6 +50,7 @@ export interface ApprovalPerson {
 export interface HourLocation {
   chapterId: string | null;
   city: string | null;
+  volunteerId?: string | null;
 }
 
 export interface StaffApprovalRow {
@@ -52,6 +58,7 @@ export interface StaffApprovalRow {
   email: string | null;
   platformOwner: boolean;
   status: string;
+  volunteerId?: string | null;
 }
 
 export interface OrgRoleRow {
@@ -155,6 +162,17 @@ export function holdsApproverRole(
   return false;
 }
 
+export function mayVerifyHoursWithoutYouthRepublicId(person: {
+  platformOwner: boolean;
+  orgTier: string | null;
+  roleNames: readonly string[];
+}): boolean {
+  if (person.platformOwner) return true;
+  if (person.orgTier === ORG_TIER_SUPER_ADMIN || person.roleNames.includes(ROLE_SUPER_ADMIN)) return true;
+  if (person.orgTier === ORG_TIER_ADMIN || person.roleNames.includes(ROLE_ORG_ADMIN)) return true;
+  return false;
+}
+
 export function canApproveLoggedHours(
   caller: ApprovalPerson,
   logger: ApprovalPerson,
@@ -164,6 +182,7 @@ export function canApproveLoggedHours(
   const loggerEmail = normalizeEmail(logger.email);
   if (!callerEmail || !loggerEmail) return false;
   if (callerEmail === loggerEmail) return false;
+  if (caller.volunteerId && hour.volunteerId && caller.volunteerId === hour.volunteerId) return false;
   const callerRole = highestChainRole(caller);
   const loggerRole = highestChainRole(logger);
   if (!callerRole || CHAIN_RANK[callerRole] <= (loggerRole ? CHAIN_RANK[loggerRole] : 0)) return false;
@@ -177,6 +196,7 @@ export function volunteerLogger(email: string | null): ApprovalPerson {
     orgTier: null,
     roleNames: [],
     hasYouthRepublicAccess: false,
+    volunteerId: null,
     cityLeadCities: [],
     chapterLeadChapters: [],
   };
@@ -237,6 +257,7 @@ export function approvalPersonFromRecords(
     orgTier,
     roleNames,
     hasYouthRepublicAccess,
+    volunteerId: staff.volunteerId ?? null,
     cityLeadCities,
     chapterLeadChapters,
   };

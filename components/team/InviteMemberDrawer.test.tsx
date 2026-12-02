@@ -33,6 +33,7 @@ describe("InviteMemberDrawer", () => {
 
     await user.type(screen.getByLabelText(/Full Name/i), "Tariq Mehmood");
     await user.type(screen.getByLabelText(/Work Email/i), "tariq@x.org");
+    expect(screen.getByLabelText("Youth Republic ID")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create Member" }));
 
     await waitFor(() => expect(invite).toHaveBeenCalledTimes(1));
@@ -44,6 +45,7 @@ describe("InviteMemberDrawer", () => {
     // No email/2FA fields any more.
     expect(payload).not.toHaveProperty("sendActivationEmail");
     expect(payload).not.toHaveProperty("enforce2fa");
+    expect(payload).not.toHaveProperty("youthRepublicVolunteerCode");
     expect(payload.roles).toHaveLength(1);
     expect(payload.roles[0]).toMatchObject({ roleId: "r1", scopeKind: "org_wide" });
     expect(refresh).toHaveBeenCalled();

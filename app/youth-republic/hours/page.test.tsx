@@ -180,6 +180,19 @@ describe("YouthRepublicHoursPage", () => {
       expect(screen.queryByRole("button", { name: /Bulk-Assign Hours/i })).not.toBeInTheDocument();
     });
 
+    it("tells a member without a Youth Republic id to contact an admin", async () => {
+      vi.mocked(platformFunctions.decideHoursApproval).mockResolvedValue({
+        decisions: [{ id: "ah-1", canApprove: false }],
+        volunteerIdRequired: true,
+      });
+      renderWithSwr(<YouthRepublicHoursPage />);
+
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "Contact an admin to add your Youth Republic id before you can verify hours.",
+      );
+      expect(screen.queryByRole("button", { name: "Verify" })).not.toBeInTheDocument();
+    });
+
     it("hides Verify and Adjust Hours on a row the approval chain does not assign to this person", async () => {
       vi.mocked(platformFunctions.decideHoursApproval).mockResolvedValue({
         decisions: [{ id: "ah-1", canApprove: false }],

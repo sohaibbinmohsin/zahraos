@@ -5,6 +5,8 @@ import { useTeamAccess } from "./TeamAccessProvider";
 import { useToast } from "@/components/shell/ToastContext";
 import { inviteStaffMember, RequestTimeoutError } from "@/lib/platformFunctions";
 import { RoleScopeRepeater, makeRoleScopeRow, rowsToAssignmentPayload, type RoleScopeRow } from "./RoleScopeRepeater";
+import { YouthRepublicIdField } from "./YouthRepublicIdField";
+import { selectedRolesAskForYouthRepublicId } from "@/lib/youthRepublicMemberLink";
 import { LoadingButton } from "@/components/ui/LoadingButton";
 
 interface CreatedMember {
@@ -21,6 +23,7 @@ export function InviteMemberDrawer({ open, onClose }: { open: boolean; onClose: 
   const [phone, setPhone] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [rows, setRows] = useState<RoleScopeRow[]>([]);
+  const [youthRepublicId, setYouthRepublicId] = useState("");
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<CreatedMember | null>(null);
   const [copied, setCopied] = useState(false);
@@ -29,11 +32,14 @@ export function InviteMemberDrawer({ open, onClose }: { open: boolean; onClose: 
     if (open) {
       setName(""); setEmail(""); setPhone(""); setExpiresAt("");
       setRows([makeRoleScopeRow(roles[0]?.id ?? "")]);
+      setYouthRepublicId("");
       setCreated(null);
       setCopied(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, roles.length]);
+
+  const askForYouthRepublicId = selectedRolesAskForYouthRepublicId(rows, roles.map((role) => role.id));
 
   async function submit() {
     if (!name.trim() || !email.trim()) {
@@ -43,6 +49,7 @@ export function InviteMemberDrawer({ open, onClose }: { open: boolean; onClose: 
     if (!organizationId || !accessToken) return;
     setBusy(true);
     try {
+      const code = askForYouthRepublicId ? youthRepublicId.trim() : "";
       const res = await inviteStaffMember({
         organizationId,
         fullName: name.trim(),
@@ -50,6 +57,7 @@ export function InviteMemberDrawer({ open, onClose }: { open: boolean; onClose: 
         phone: phone.trim() || undefined,
         roles: rowsToAssignmentPayload(rows, chapters),
         expiresAt: expiresAt || null,
+        ...(code ? { youthRepublicVolunteerCode: code } : {}),
       }, accessToken);
       await refresh();
       setCreated({ name: name.trim(), email: email.trim(), temporaryPassword: res.temporaryPassword });
@@ -163,6 +171,10 @@ export function InviteMemberDrawer({ open, onClose }: { open: boolean; onClose: 
                   addLabel="+ Add Another Role"
                 />
               </div>
+
+              {askForYouthRepublicId && (
+                <YouthRepublicIdField value={youthRepublicId} onChange={setYouthRepublicId} />
+              )}
 
               <p className="text-xs text-[var(--ink-2)]">
                 A temporary password is generated for you to pass on. No email is sent.

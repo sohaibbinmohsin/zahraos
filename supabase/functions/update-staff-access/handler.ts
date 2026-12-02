@@ -2,6 +2,7 @@ import { SupabaseClient } from "@supabase/supabase-js";
 import { actorName, writeAuditLog } from "../_shared/auditLog.ts";
 import { callerMayDeactivate } from "../_shared/staffAuthz.ts";
 import type { RoleAssignmentInput } from "../invite-staff-member/handler.ts";
+import { resolveYouthRepublicVolunteer, volunteerLinkError } from "../_shared/youthRepublicVolunteer.ts";
 
 export interface UpdateStaffAccessInput {
   staffId: string;
@@ -9,6 +10,7 @@ export interface UpdateStaffAccessInput {
   roles: RoleAssignmentInput[];
   status: "active" | "invited" | "deactivated";
   expiresAt?: string | null;
+  youthRepublicVolunteerCode?: string | null;
 }
 
 export async function updateStaffAccess(
@@ -56,9 +58,36 @@ export async function updateStaffAccess(
   );
   if (insertError) throw insertError;
 
+  const staffPatch: Record<string, unknown> = { status: input.status, expires_at: input.expiresAt ?? null };
+  if (input.youthRepublicVolunteerCode !== undefined) {
+    const code = input.youthRepublicVolunteerCode?.trim() ?? "";
+    if (!code) {
+      staffPatch.youth_republic_volunteer_id = null;
+      staffPatch.youth_republic_volunteer_code = null;
+    } else {
+      try {
+        const volunteer = await resolveYouthRepublicVolunteer(
+          supabase,
+          callerStaffId,
+          callerPlatformOwner,
+          input.organizationId,
+          code,
+        );
+        staffPatch.youth_republic_volunteer_id = volunteer.volunteerId;
+        staffPatch.youth_republic_volunteer_code = volunteer.volunteerCode;
+      } catch (error) {
+        throw volunteerLinkError(error);
+      }
+    }
+  }
   const { error: statusError } = await supabase.from("staff")
-    .update({ status: input.status, expires_at: input.expiresAt ?? null }).eq("id", input.staffId);
-  if (statusError) throw statusError;
+    .update(staffPatch).eq("id", input.staffId);
+  if (statusError) {
+    if (statusError.code === "23505" && /youth_republic_volunteer/i.test(statusError.message ?? "")) {
+      throw new Error("That Youth Republic id is already linked to another team member.");
+    }
+    throw statusError;
+  }
 
   // Sync staff_org_roles tier based on assigned roles and active status
   let targetTier: "super_admin" | "admin" | null = null;

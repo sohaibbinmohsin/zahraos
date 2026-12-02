@@ -215,6 +215,7 @@ export interface InviteStaffMemberPayload {
   phone?: string;
   roles: RoleAssignmentPayload[];
   expiresAt?: string | null;
+  youthRepublicVolunteerCode?: string | null;
 }
 export interface InviteStaffMemberResponse {
   staffId: string;
@@ -251,6 +252,7 @@ export interface UpdateStaffAccessPayload {
   roles: RoleAssignmentPayload[];
   status: "active" | "invited" | "deactivated";
   expiresAt?: string | null;
+  youthRepublicVolunteerCode?: string | null;
 }
 export interface UpdateStaffAccessResponse { staffId: string }
 export function updateStaffAccess(payload: UpdateStaffAccessPayload, accessToken: string) {
@@ -506,7 +508,7 @@ export function decideHoursApproval(
   payload: { organizationId: string; activityHoursIds: string[] },
   accessToken: string,
 ) {
-  return callFunction<{ decisions: HoursApprovalDecision[] }>(
+  return callFunction<{ decisions: HoursApprovalDecision[]; volunteerIdRequired?: boolean }>(
     "hours-approval",
     { ...payload, mode: "decide" },
     accessToken,

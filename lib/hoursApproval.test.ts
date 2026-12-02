@@ -10,6 +10,7 @@ import {
   approvalPersonFromRecords,
   canApproveLoggedHours,
   highestChainRole,
+  mayVerifyHoursWithoutYouthRepublicId,
   requiredApprover,
   volunteerLogger,
   type ApprovalPerson,
@@ -27,6 +28,7 @@ function person(overrides: Partial<ApprovalPerson> = {}): ApprovalPerson {
     orgTier: null,
     roleNames: [],
     hasYouthRepublicAccess: false,
+    volunteerId: null,
     cityLeadCities: [],
     chapterLeadChapters: [],
     ...overrides,
@@ -181,6 +183,29 @@ describe("hours approval hierarchy", () => {
     expect(canApproveLoggedHours(otherOwner, owner, noPlace)).toBe(false);
     expect(canApproveLoggedHours(owner, person({ email: "owner@youthrepublic.org", platformOwner: true }), noPlace)).toBe(false);
     expect(canApproveLoggedHours(owner, volunteerLogger("volunteer@youthrepublic.org"), lahore)).toBe(true);
+  });
+
+  it("treats a linked Youth Republic id as the same person even when the emails differ", () => {
+    const cityLead = person({
+      email: "city@youthrepublic.org",
+      roleNames: [ROLE_CITY_LEAD],
+      cityLeadCities: ["Lahore"],
+      volunteerId: "vol-city",
+    });
+    const samePerson = volunteerLogger("other-email@youthrepublic.org");
+    samePerson.volunteerId = "vol-city";
+
+    expect(canApproveLoggedHours(cityLead, samePerson, { ...lahore, volunteerId: "vol-city" })).toBe(false);
+    expect(canApproveLoggedHours(cityLead, volunteerLogger("other@youthrepublic.org"), { ...lahore, volunteerId: "vol-other" })).toBe(true);
+  });
+
+  it("lets account creators verify without a Youth Republic id and requires one for everyone below", () => {
+    expect(mayVerifyHoursWithoutYouthRepublicId(person({ platformOwner: true }))).toBe(true);
+    expect(mayVerifyHoursWithoutYouthRepublicId(person({ orgTier: ORG_TIER_SUPER_ADMIN }))).toBe(true);
+    expect(mayVerifyHoursWithoutYouthRepublicId(person({ roleNames: [ROLE_ORG_ADMIN] }))).toBe(true);
+    expect(mayVerifyHoursWithoutYouthRepublicId(person({ roleNames: [ROLE_CITY_LEAD] }))).toBe(false);
+    expect(mayVerifyHoursWithoutYouthRepublicId(person({ roleNames: [ROLE_CHAPTER_LEAD] }))).toBe(false);
+    expect(mayVerifyHoursWithoutYouthRepublicId(person({ roleNames: ["Drive Coordinator"] }))).toBe(false);
   });
 
   it("hides approval when the logger email is missing or matches the caller", () => {

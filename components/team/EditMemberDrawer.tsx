@@ -7,6 +7,8 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { issueStaffTemporaryPassword, removeStaffMember, updateStaffAccess } from "@/lib/platformFunctions";
 import { effectivePermissionTags } from "@/lib/capabilityMap";
 import { RoleScopeRepeater, rowsToAssignmentPayload, groupAssignmentsToRows, type RoleScopeRow } from "./RoleScopeRepeater";
+import { YouthRepublicIdField } from "./YouthRepublicIdField";
+import { selectedRolesAskForYouthRepublicId } from "@/lib/youthRepublicMemberLink";
 import { LoadingButton } from "@/components/ui/LoadingButton";
 import { Select } from "@/components/ui/Select";
 
@@ -22,6 +24,7 @@ export function EditMemberDrawer({ memberId, onClose }: { memberId: string | nul
   const [rows, setRows] = useState<RoleScopeRow[]>([]);
   const [status, setStatus] = useState<"active" | "invited" | "deactivated">("active");
   const [expiresAt, setExpiresAt] = useState("");
+  const [youthRepublicId, setYouthRepublicId] = useState("");
   const [busy, setBusy] = useState<"save" | "remove" | "password" | null>(null);
   const [issuedPassword, setIssuedPassword] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -31,6 +34,7 @@ export function EditMemberDrawer({ memberId, onClose }: { memberId: string | nul
       setRows(groupAssignmentsToRows(member.assignments, chapters));
       setStatus(member.status);
       setExpiresAt(member.expiresAt ? member.expiresAt.slice(0, 10) : "");
+      setYouthRepublicId(member.youthRepublicVolunteerCode ?? "");
       setIssuedPassword(null);
       setCopied(false);
     }
@@ -39,6 +43,7 @@ export function EditMemberDrawer({ memberId, onClose }: { memberId: string | nul
 
   const permKeysByRoleId = useMemo(() => new Map(roles.map((r) => [r.id, r.permissionKeys])), [roles]);
   const tags = effectivePermissionTags(rows.map((r) => permKeysByRoleId.get(r.roleId) ?? []));
+  const askForYouthRepublicId = selectedRolesAskForYouthRepublicId(rows, roles.map((role) => role.id));
 
   async function save() {
     if (!member || !organizationId || !accessToken) return;
@@ -50,6 +55,7 @@ export function EditMemberDrawer({ memberId, onClose }: { memberId: string | nul
         roles: rowsToAssignmentPayload(rows, chapters),
         status,
         expiresAt: expiresAt || null,
+        youthRepublicVolunteerCode: askForYouthRepublicId ? youthRepublicId.trim() : undefined,
       }, accessToken);
 
       await refresh();
@@ -198,6 +204,10 @@ export function EditMemberDrawer({ memberId, onClose }: { memberId: string | nul
                   addLabel="+ Add Role"
                 />
               </div>
+
+              {askForYouthRepublicId && (
+                <YouthRepublicIdField value={youthRepublicId} onChange={setYouthRepublicId} />
+              )}
 
               <div className="form-group">
                 <label className="form-label" htmlFor="edit-mem-status">Account Access Status</label>

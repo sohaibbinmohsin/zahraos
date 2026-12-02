@@ -50,6 +50,7 @@ export default function YouthRepublicHoursPage() {
   const [showBulkAssign, setShowBulkAssign] = useState(false);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [approval, setApproval] = useState<Record<string, boolean>>({});
+  const [volunteerIdRequired, setVolunteerIdRequired] = useState(false);
 
   const closeBulkAssign = useCallback(() => {
     setShowBulkAssign(false);
@@ -85,6 +86,7 @@ export default function YouthRepublicHoursPage() {
   useEffect(() => {
     if (!organizationId || !accessToken || !activityIds) {
       setApproval({});
+      setVolunteerIdRequired(false);
       return;
     }
     let cancelled = false;
@@ -95,9 +97,13 @@ export default function YouthRepublicHoursPage() {
         const next: Record<string, boolean> = {};
         for (const row of result.decisions) next[row.id] = row.canApprove;
         setApproval(next);
+        setVolunteerIdRequired(Boolean(result.volunteerIdRequired));
       })
       .catch(() => {
-        if (!cancelled) setApproval({});
+        if (!cancelled) {
+          setApproval({});
+          setVolunteerIdRequired(false);
+        }
       });
     return () => {
       cancelled = true;
@@ -207,6 +213,11 @@ export default function YouthRepublicHoursPage() {
       sectionName="Hours"
     >
       <div className="space-y-6">
+      {volunteerIdRequired && (
+        <div className="panel p-4 text-sm text-[var(--ink)]" role="status">
+          Contact an admin to add your Youth Republic id before you can verify hours.
+        </div>
+      )}
       {/* Page Header */}
       <div className="page-header">
         <div>
