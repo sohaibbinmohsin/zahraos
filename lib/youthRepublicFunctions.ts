@@ -119,7 +119,15 @@ export interface VolunteerSummary {
   city: string;
   province: string;
   institution: string;
+  institutionBranch?: string | null;
   status: VolunteerIdentityStatus;
+}
+
+export function formatVolunteerInstitution(institution: string, branch?: string | null): string {
+  const inst = institution?.trim() ?? "";
+  const br = branch?.trim() ?? "";
+  if (!inst) return "";
+  return br ? `${inst} — ${br}` : inst;
 }
 export interface ListVolunteersPayload {
   organizationId: string;
@@ -437,6 +445,7 @@ export interface PendingVolunteer {
   idDocNumber: string | null;
   city: string;
   institution: string;
+  institutionBranch?: string | null;
   submittedAt: string;
   idDocAttachmentId: string | null;
 }

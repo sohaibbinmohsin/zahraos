@@ -279,7 +279,12 @@ export default function IdentityVerificationPage() {
                       </div>
                     </td>
                     <td>{volunteer.city}</td>
-                    <td>{volunteer.institution}</td>
+                    <td>
+                      <div>{volunteer.institution}</div>
+                      {volunteer.institutionBranch && (
+                        <div className="text-xs text-[var(--ink-2)]">{volunteer.institutionBranch}</div>
+                      )}
+                    </td>
                     <td>{formatSubmitted(volunteer.submittedAt)}</td>
                     <td style={{ textAlign: "right" }}>
                       <button

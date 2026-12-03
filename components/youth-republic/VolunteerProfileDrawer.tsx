@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { VolunteerDetail } from "@/lib/youthRepublicFunctions";
+import { formatVolunteerInstitution, type VolunteerDetail } from "@/lib/youthRepublicFunctions";
 import { useToast } from "@/components/shell/ToastContext";
 
 interface VolunteerProfileDrawerProps {
@@ -20,6 +20,8 @@ export function VolunteerProfileDrawer({
 
   if (!isOpen || !detail) return null;
 
+  const formattedInstitution = formatVolunteerInstitution(detail.institution, detail.institutionBranch);
+
   const totalVerified = detail.activity.reduce(
     (acc, a) => acc + (a.hoursVerified ?? (a.verificationStatus === "verified" ? a.hoursSubmitted : 0)),
     0
@@ -36,7 +38,7 @@ export function VolunteerProfileDrawer({
               {detail.fullName}
             </div>
             <div className="text-xs font-mono text-[var(--ink-2)] mt-0.5">
-              Code: {detail.volunteerCode || `YR-2026-${detail.id.slice(0, 5)}`} · {detail.institution}
+              Code: {detail.volunteerCode || `YR-2026-${detail.id.slice(0, 5)}`} · {formattedInstitution}
             </div>
           </div>
           <button
@@ -62,7 +64,7 @@ export function VolunteerProfileDrawer({
                   Academic Affiliation &amp; Scope
                 </span>
                 <div className="text-base font-bold text-[var(--ink)] mt-0.5">
-                  {detail.institution} · {detail.city}, {detail.province}
+                  {formattedInstitution} · {detail.city}, {detail.province}
                 </div>
                 <div className="text-xs text-[var(--ink-2)] mt-0.5">
                   {detail.email} · {detail.phone}

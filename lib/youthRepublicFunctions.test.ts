@@ -19,6 +19,7 @@ import {
   exportYouthRepublicCsv,
   YouthRepublicRequestTimeoutError,
   isYouthRepublicAbortError,
+  formatVolunteerInstitution,
 } from "./youthRepublicFunctions";
 
 const YOUTH_REPUBLIC_FUNCTIONS_URL = "http://localhost:54322/functions/v1";
@@ -413,5 +414,13 @@ describe("youthRepublicFunctions", () => {
       verifyHours({ activityHoursId: "ah-1", decision: "verified", hoursVerified: 5, approvalGrant: "grant-1" }, `${header}.${payload}.sig`),
     ).rejects.toThrow("writes_blocked");
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("formatVolunteerInstitution appends optional branch cleanly", () => {
+    expect(formatVolunteerInstitution("Beaconhouse School System", "Johar Town Boys' Campus")).toBe(
+      "Beaconhouse School System — Johar Town Boys' Campus",
+    );
+    expect(formatVolunteerInstitution("LUMS", null)).toBe("LUMS");
+    expect(formatVolunteerInstitution("LUMS", "   ")).toBe("LUMS");
   });
 });

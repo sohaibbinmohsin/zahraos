@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { getVolunteerDetail, type VolunteerDetail } from "@/lib/youthRepublicFunctions";
+import {
+  formatVolunteerInstitution,
+  getVolunteerDetail,
+  type VolunteerDetail,
+} from "@/lib/youthRepublicFunctions";
 import { useSelectedOrg, useShellStaffToken } from "@/components/shell/AppShell";
 import { DetailSkeleton } from "@/components/ui/skeletons";
 
@@ -29,7 +33,9 @@ export default function YouthRepublicVolunteerDetailPage() {
       <div>
         <h1 className="text-xl font-semibold">{detail.fullName}</h1>
         <p className="text-sm text-gray-600">{detail.email} · {detail.phone}</p>
-        <p className="text-sm text-gray-600">{detail.city}, {detail.province} · {detail.institution}</p>
+        <p className="text-sm text-gray-600">
+          {detail.city}, {detail.province} · {formatVolunteerInstitution(detail.institution, detail.institutionBranch)}
+        </p>
       </div>
 
       <div>
