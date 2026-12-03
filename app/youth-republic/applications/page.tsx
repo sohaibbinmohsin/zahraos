@@ -17,7 +17,7 @@ import {
 } from "@/lib/applicationAnswerFilters";
 import useSWR from "swr";
 import { useSelectedOrg, useShellStaffToken } from "@/components/shell/AppShell";
-import { ApplicationReviewDrawer } from "@/components/youth-republic/ApplicationReviewDrawer";
+import { ApplicationReviewDrawer, UNVERIFIED_SELECT_ERROR } from "@/components/youth-republic/ApplicationReviewDrawer";
 import { ApplicationAnswerFilterDrawer } from "@/components/youth-republic/ApplicationAnswerFilterDrawer";
 import { useToast } from "@/components/shell/ToastContext";
 import { Select } from "@/components/ui/Select";
@@ -169,6 +169,13 @@ function ApplicationsContent() {
   // request (including any post-abort reconcile) finishes — prevents double-submits.
   async function handleDecide(applicationId: string, decision: DecideApplicationPayload["decision"]) {
     if (!staffToken || !organizationId) return;
+    if (decision === "selected") {
+      const target = applications.find((a) => a.id === applicationId);
+      if (target && target.volunteerStatus !== "active") {
+        showToast(UNVERIFIED_SELECT_ERROR, "error");
+        throw new Error(UNVERIFIED_SELECT_ERROR);
+      }
+    }
     setBusy({ id: applicationId, decision });
     try {
       await decideApplication({ applicationId, decision }, staffToken, { organizationId });
@@ -176,11 +183,14 @@ function ApplicationsContent() {
       setReconsideringId(null);
       await load();
     } catch (err) {
-      showToast(
-        err instanceof Error ? `Could not update application: ${err.message}` : "Could not update application.",
-        "error",
-      );
-      throw err;
+      const isUnverified = err instanceof Error && err.message === "volunteer_unverified";
+      const message = isUnverified
+        ? UNVERIFIED_SELECT_ERROR
+        : err instanceof Error
+        ? `Could not update application: ${err.message}`
+        : "Could not update application.";
+      showToast(message, "error");
+      throw isUnverified ? new Error(UNVERIFIED_SELECT_ERROR) : err;
     } finally {
       setBusy(null);
     }

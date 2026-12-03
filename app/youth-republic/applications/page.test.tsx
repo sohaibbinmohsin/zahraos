@@ -9,6 +9,7 @@ import * as youthRepublicFunctions from "@/lib/youthRepublicFunctions";
 import type { ApplicationListRow } from "@/lib/youthRepublicFunctions";
 import type { FormDefinition } from "@/lib/forms";
 import * as shell from "@/components/shell/AppShell";
+import { ToastProvider } from "@/components/shell/ToastContext";
 import { useStaffPermissions, type StaffPermissions } from "@/components/shell/useStaffPermissions";
 
 const navigation = vi.hoisted(() => ({
@@ -133,6 +134,16 @@ describe("YouthRepublicApplicationsPage", () => {
   });
 
   it("lists applications and decides one when a decision button is clicked", async () => {
+    vi.mocked(youthRepublicFunctions.listApplications).mockResolvedValue({
+      applications: [{
+        id: "app-1", volunteerId: "vol-1", volunteerName: "Aisha Khan", opportunityId: "opp-1",
+        opportunityName: "Beach Cleanup", status: "submitted", appliedAt: "2026-01-01T00:00:00Z",
+        applicantName: "Aisha Khan", applicantEmail: "aisha@example.com", applicantPhone: "0300-1234567",
+        volunteerStatus: "active", idDocType: "cnic",
+        answers: {}, formSnapshot: null, attachmentIdsByField: {},
+      }],
+      total: 1,
+    });
     vi.mocked(youthRepublicFunctions.decideApplication).mockResolvedValue({ applicationId: "app-1", participationId: "p-1" });
     const user = userEvent.setup();
 
@@ -150,12 +161,51 @@ describe("YouthRepublicApplicationsPage", () => {
     });
   });
 
+  it("blocks selecting an unverified applicant with an error while still allowing waitlist and reject", async () => {
+    vi.mocked(youthRepublicFunctions.decideApplication).mockResolvedValue({ applicationId: "app-1", participationId: null });
+    const user = userEvent.setup();
+
+    renderWithSwr(
+      <ToastProvider>
+        <YouthRepublicApplicationsPage />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Select" }));
+
+    expect(
+      await screen.findByText("Unverified profile applications can only be waitlisted or rejected."),
+    ).toBeInTheDocument();
+    expect(youthRepublicFunctions.decideApplication).not.toHaveBeenCalled();
+
+    // Opening the review drawer and clicking Select shows the error inside the drawer and keeps it open.
+    await user.click(screen.getByRole("button", { name: "Review Answers" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Select" }));
+    expect(
+      await within(dialog).findByRole("alert"),
+    ).toHaveTextContent("Unverified profile applications can only be waitlisted or rejected.");
+    expect(youthRepublicFunctions.decideApplication).not.toHaveBeenCalled();
+
+    // Waitlist still works for an unverified applicant.
+    await user.click(within(dialog).getByRole("button", { name: "Waitlist" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.decideApplication).toHaveBeenCalledWith(
+        { applicationId: "app-1", decision: "waitlisted" },
+        "staff-jwt",
+        { organizationId: "org-1" },
+      );
+    });
+  });
+
   it("Reconsider is a local reveal on a decided row — the decision buttons appear and only then hit the server", async () => {
     vi.mocked(youthRepublicFunctions.listApplications).mockResolvedValue({
       applications: [{
         id: "app-2", volunteerId: "vol-2", volunteerName: "Bilal Ahmed", opportunityId: "opp-1",
         opportunityName: "Beach Cleanup", status: "waitlisted", appliedAt: "2026-01-01T00:00:00Z",
         applicantName: "Bilal Ahmed", applicantEmail: "bilal@example.com", applicantPhone: "0300-7654321",
+        volunteerStatus: "active",
         answers: {}, formSnapshot: null, attachmentIdsByField: {},
       }],
       total: 1,
@@ -200,6 +250,16 @@ describe("YouthRepublicApplicationsPage", () => {
   });
 
   it("shows a spinner and loading label on the clicked decision button while the server call is in flight", async () => {
+    vi.mocked(youthRepublicFunctions.listApplications).mockResolvedValue({
+      applications: [{
+        id: "app-1", volunteerId: "vol-1", volunteerName: "Aisha Khan", opportunityId: "opp-1",
+        opportunityName: "Beach Cleanup", status: "submitted", appliedAt: "2026-01-01T00:00:00Z",
+        applicantName: "Aisha Khan", applicantEmail: "aisha@example.com", applicantPhone: "0300-1234567",
+        volunteerStatus: "active", idDocType: "cnic",
+        answers: {}, formSnapshot: null, attachmentIdsByField: {},
+      }],
+      total: 1,
+    });
     let resolveDecide: (v: { applicationId: string; participationId: string | null }) => void = () => {};
     vi.mocked(youthRepublicFunctions.decideApplication).mockImplementation(
       () => new Promise((res) => { resolveDecide = res; }),
