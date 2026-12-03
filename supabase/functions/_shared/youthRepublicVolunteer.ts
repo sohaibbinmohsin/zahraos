@@ -38,8 +38,8 @@ export async function resolveYouthRepublicVolunteer(
 ): Promise<ResolvedYouthRepublicVolunteer> {
   // Loaded by a variable so the Next.js typecheck, which imports these
   // handlers from tests, does not pull the Deno JWT signer into the app build.
-  const specifier = "./youthRepublicVolunteerLink.ts";
-  const link = await import(specifier) as {
+  
+  const link = await import("./youthRepublicVolunteerLink.ts") as {
     resolveYouthRepublicVolunteerForStaff: typeof resolveYouthRepublicVolunteer;
   };
   return link.resolveYouthRepublicVolunteerForStaff(
@@ -105,8 +105,8 @@ export async function syncChapterRosterVolunteers(
   if (typeof (globalThis as { Deno?: unknown }).Deno === "undefined") {
     return { indexedVolunteerIds: [], skippedCodes: [] };
   }
-  const specifier = "./youthRepublicVolunteerLink.ts";
-  const link = await import(specifier) as {
+  
+  const link = await import("./youthRepublicVolunteerLink.ts") as {
     indexYouthRepublicOrgVolunteersForStaff: typeof syncChapterRosterVolunteers;
   };
   return link.indexYouthRepublicOrgVolunteersForStaff(
