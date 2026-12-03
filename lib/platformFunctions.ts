@@ -12,6 +12,10 @@ const AUTH_ADMIN_FUNCTIONS = new Set([
   "issue-staff-temporary-password",
 ]);
 
+// Generous limits: many admins are on slow or unstable connections.
+const DEFAULT_TIMEOUT_MS = 30_000;
+const SLOW_TIMEOUT_MS = 120_000;
+
 export class RequestTimeoutError extends Error {
   constructor() {
     super("The request timed out before the server finished. Refresh the page and check whether the change was saved.");
@@ -20,7 +24,7 @@ export class RequestTimeoutError extends Error {
 }
 
 function timeoutSignal(name: string): AbortSignal {
-  const ms = AUTH_ADMIN_FUNCTIONS.has(name) ? 60_000 : 8_000;
+  const ms = AUTH_ADMIN_FUNCTIONS.has(name) ? SLOW_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
   return AbortSignal.timeout(ms);
 }
 
@@ -406,7 +410,7 @@ export async function lookupYouthRepublicMember(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
 
   const data = await response.json().catch(() => ({}));
@@ -445,7 +449,7 @@ export async function searchYouthRepublicMembers(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
 
   const data = await response.json().catch(() => ({}));
@@ -485,7 +489,7 @@ export async function requestPublicAssetUpload(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
 
   const data = await response.json().catch(() => ({}));

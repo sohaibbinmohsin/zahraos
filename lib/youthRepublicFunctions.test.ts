@@ -278,19 +278,19 @@ describe("youthRepublicFunctions", () => {
     );
   });
 
-  it("decideApplication uses a 60s timeout so Select is not aborted while the server finishes", async () => {
+  it("decideApplication uses a 120s timeout so Select is not aborted while the server finishes", async () => {
     const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
     mockOk({ applicationId: "app-1", participationId: "p-1" });
     await decideApplication({ applicationId: "app-1", decision: "selected" }, STAFF_TOKEN);
-    expect(timeoutSpy).toHaveBeenCalledWith(60_000);
+    expect(timeoutSpy).toHaveBeenCalledWith(120_000);
     timeoutSpy.mockRestore();
   });
 
-  it("listApplications keeps the default 8s timeout", async () => {
+  it("listApplications keeps the default 30s timeout", async () => {
     const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
     mockOk({ applications: [], total: 0 });
     await listApplications({ organizationId: "org-1" }, STAFF_TOKEN);
-    expect(timeoutSpy).toHaveBeenCalledWith(8_000);
+    expect(timeoutSpy).toHaveBeenCalledWith(30_000);
     timeoutSpy.mockRestore();
   });
 
