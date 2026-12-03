@@ -6,8 +6,8 @@ import { youthRepublicCallBlocked } from "./impersonationPolicy";
 // (until the youth-republic waitUntil fix) awaits a status email. Eight
 // seconds was aborting successful Selects and surfacing "Fetch is aborted"
 // even when the server had already committed (zahraos#52).
-const DEFAULT_TIMEOUT_MS = 8_000;
-const DECIDE_APPLICATION_TIMEOUT_MS = 60_000;
+const DEFAULT_TIMEOUT_MS = 30_000;
+const DECIDE_APPLICATION_TIMEOUT_MS = 120_000;
 const RECONCILE_PAUSE_MS = 500;
 
 const SLOW_MUTATIONS = new Set(["decide-application"]);
