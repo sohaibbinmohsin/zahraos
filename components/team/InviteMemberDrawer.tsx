@@ -24,6 +24,8 @@ export function InviteMemberDrawer({ open, onClose }: { open: boolean; onClose: 
   const [expiresAt, setExpiresAt] = useState("");
   const [rows, setRows] = useState<RoleScopeRow[]>([]);
   const [youthRepublicId, setYouthRepublicId] = useState("");
+  const [hasUnverifiedYrQuery, setHasUnverifiedYrQuery] = useState(false);
+  const [yrFieldError, setYrFieldError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<CreatedMember | null>(null);
   const [copied, setCopied] = useState(false);
@@ -33,6 +35,8 @@ export function InviteMemberDrawer({ open, onClose }: { open: boolean; onClose: 
       setName(""); setEmail(""); setPhone(""); setExpiresAt("");
       setRows([makeRoleScopeRow(roles[0]?.id ?? "")]);
       setYouthRepublicId("");
+      setHasUnverifiedYrQuery(false);
+      setYrFieldError(null);
       setCreated(null);
       setCopied(false);
     }
@@ -44,6 +48,12 @@ export function InviteMemberDrawer({ open, onClose }: { open: boolean; onClose: 
   async function submit() {
     if (!name.trim() || !email.trim()) {
       showToast("Please enter the member's full name and work email.", "error");
+      return;
+    }
+    if (askForYouthRepublicId && hasUnverifiedYrQuery) {
+      const msg = "Please select a verified Youth Republic member from the search results, or leave blank.";
+      setYrFieldError(msg);
+      showToast(msg, "error");
       return;
     }
     if (!organizationId || !accessToken) return;
@@ -172,8 +182,21 @@ export function InviteMemberDrawer({ open, onClose }: { open: boolean; onClose: 
                 />
               </div>
 
-              {askForYouthRepublicId && (
-                <YouthRepublicIdField value={youthRepublicId} onChange={setYouthRepublicId} />
+              {open && askForYouthRepublicId && (
+                <YouthRepublicIdField
+                  value={youthRepublicId}
+                  onChange={(nextValue) => {
+                    setYouthRepublicId(nextValue);
+                    if (yrFieldError) setYrFieldError(null);
+                  }}
+                  organizationId={organizationId ?? ""}
+                  accessToken={accessToken ?? ""}
+                  onUnverifiedQueryChange={(unverified) => {
+                    setHasUnverifiedYrQuery(unverified);
+                    if (!unverified && yrFieldError) setYrFieldError(null);
+                  }}
+                  error={yrFieldError}
+                />
               )}
 
               <p className="text-xs text-[var(--ink-2)]">

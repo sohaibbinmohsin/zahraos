@@ -5,12 +5,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const updateAccess = vi.fn().mockResolvedValue({ staffId: "m1" });
 const removeMember = vi.fn().mockResolvedValue({ staffId: "m1" });
 const issuePassword = vi.fn().mockResolvedValue({ staffId: "m1", temporaryPassword: "Rizq-Abcd-2345!" });
+const searchYouthRepublicMembers = vi.fn();
 const refresh = vi.fn();
 const showToast = vi.fn();
 vi.mock("@/lib/platformFunctions", () => ({
   updateStaffAccess: (...a: unknown[]) => updateAccess(...a),
   removeStaffMember: (...a: unknown[]) => removeMember(...a),
   issueStaffTemporaryPassword: (...a: unknown[]) => issuePassword(...a),
+  searchYouthRepublicMembers: (...a: unknown[]) => searchYouthRepublicMembers(...a),
 }));
 vi.mock("@/components/shell/ToastContext", () => ({ useToast: () => ({ showToast }) }));
 vi.mock("@/components/team/TeamAccessProvider", () => ({
@@ -53,6 +55,7 @@ vi.mock("@/components/team/TeamAccessProvider", () => ({
         lastActiveLabel: "—",
         enforce2fa: true,
         expiresAt: null,
+        youthRepublicVolunteerCode: "YR-2026-000222",
         assignments: [
           {
             id: "a2",
@@ -80,7 +83,19 @@ vi.mock("@/components/team/TeamAccessProvider", () => ({
 import { EditMemberDrawer } from "./EditMemberDrawer";
 
 describe("EditMemberDrawer", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    searchYouthRepublicMembers.mockResolvedValue({
+      members: [
+        {
+          volunteerCode: "YR-2026-000100",
+          fullName: "Zainab Tariq",
+          email: "zainab@example.com",
+          avatarUrl: "https://example.com/zainab.png",
+        },
+      ],
+    });
+  });
 
   it("preloads the member's assignments and saves changes", async () => {
     const user = userEvent.setup();
@@ -176,6 +191,10 @@ describe("EditMemberDrawer", () => {
     render(<EditMemberDrawer memberId="m2" onClose={onClose} />);
     expect(screen.getByText("Bilal Khan")).toBeInTheDocument();
 
+    // Preloads existing Youth Republic ID without auto-searching
+    expect(screen.getByLabelText("Youth Republic ID")).toHaveValue("YR-2026-000222");
+    expect(searchYouthRepublicMembers).not.toHaveBeenCalled();
+
     // Verify chips for both chapters are rendered
     expect(screen.getByText("Lahore Chapter")).toBeInTheDocument();
     expect(screen.getByText("Karachi Chapter")).toBeInTheDocument();
@@ -186,9 +205,69 @@ describe("EditMemberDrawer", () => {
     await user.click(screen.getByRole("button", { name: /Save Changes/i }));
     await waitFor(() => expect(updateAccess).toHaveBeenCalledTimes(1));
     const [payload] = updateAccess.mock.calls[0];
+    expect(payload.youthRepublicVolunteerCode).toBe("YR-2026-000222");
     expect(payload.roles).toEqual([
       { roleId: "r1", scopeKind: "chapter", chapterId: "c1", scopeLabel: "Lahore Chapter" },
       { roleId: "r1", scopeKind: "chapter", chapterId: "c2", scopeLabel: "Karachi Chapter" },
     ]);
+  });
+
+  it("searches verified Youth Republic members and saves the selected volunteerCode", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<EditMemberDrawer memberId="m1" onClose={onClose} />);
+
+    const yrInput = screen.getByLabelText("Youth Republic ID");
+    await user.type(yrInput, "Zainab");
+
+    await waitFor(() => {
+      expect(searchYouthRepublicMembers).toHaveBeenCalledWith(
+        { organizationId: "org-1", query: "Zainab" },
+        "access-token",
+      );
+    });
+
+    await waitFor(() => expect(screen.getByRole("option")).toBeInTheDocument());
+    await user.click(screen.getByRole("option"));
+
+    expect(yrInput).toHaveValue("Zainab Tariq (YR-2026-000100)");
+    expect(screen.getByText("Verified YR Member")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Save Changes/i }));
+    await waitFor(() => expect(updateAccess).toHaveBeenCalledTimes(1));
+    expect(updateAccess.mock.calls[0][0].youthRepublicVolunteerCode).toBe("YR-2026-000100");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("allows clearing an existing Youth Republic ID to unlink it", async () => {
+    const user = userEvent.setup();
+    render(<EditMemberDrawer memberId="m2" onClose={vi.fn()} />);
+
+    const yrInput = screen.getByLabelText("Youth Republic ID");
+    expect(yrInput).toHaveValue("YR-2026-000222");
+    await user.clear(yrInput);
+
+    await user.click(screen.getByRole("button", { name: /Save Changes/i }));
+    await waitFor(() => expect(updateAccess).toHaveBeenCalledTimes(1));
+    expect(updateAccess.mock.calls[0][0].youthRepublicVolunteerCode).toBe("");
+  });
+
+  it("blocks saving when a non-empty search query has no selected verified member", async () => {
+    const user = userEvent.setup();
+    searchYouthRepublicMembers.mockResolvedValueOnce({ members: [] });
+    render(<EditMemberDrawer memberId="m1" onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("Youth Republic ID"), "Unverified");
+    await waitFor(() => {
+      expect(
+        screen.getByText("No active verified members found matching 'Unverified'"),
+      ).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /Save Changes/i }));
+    expect(updateAccess).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Please select a verified Youth Republic member from the search results, or leave blank."),
+    ).toBeInTheDocument();
   });
 });
