@@ -37,6 +37,9 @@ interface ApplicationReviewDrawerProps {
   canTriage?: boolean;
 }
 
+export const UNVERIFIED_SELECT_ERROR =
+  "Unverified profile applications can only be waitlisted or rejected.";
+
 export function ApplicationReviewDrawer({
   application,
   isOpen,
@@ -49,20 +52,25 @@ export function ApplicationReviewDrawer({
   // application. Scoped to an application id so it clears itself when the
   // drawer opens for a different candidate.
   const [reconsideringFor, setReconsideringFor] = useState<string | null>(null);
+  const [decisionError, setDecisionError] = useState<{ appId: string; message: string } | null>(null);
   const submitting = pending !== null;
 
   if (!isOpen || !application) return null;
 
   const reconsidering = reconsideringFor === application.id;
+  const activeError = decisionError?.appId === application.id ? decisionError.message : null;
 
   async function handleDecision(decision: Decision) {
     if (!application) return;
+    setDecisionError(null);
     setPending(decision);
     try {
       await onDecide(application.id, decision);
       onClose();
     } catch (err) {
-      console.error(err);
+      const raw = err instanceof Error ? err.message : "Could not update application.";
+      const message = raw === "volunteer_unverified" ? UNVERIFIED_SELECT_ERROR : raw;
+      setDecisionError({ appId: application.id, message });
     } finally {
       setPending(null);
     }
@@ -200,6 +208,15 @@ export function ApplicationReviewDrawer({
             )}
           </div>
         </div>
+
+        {activeError && (
+          <div
+            role="alert"
+            className="mx-5 mb-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+          >
+            {activeError}
+          </div>
+        )}
 
         {/* Drawer Footer Decision Bar */}
         <div className="drawer-footer">
