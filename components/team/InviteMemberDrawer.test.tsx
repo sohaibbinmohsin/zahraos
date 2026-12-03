@@ -172,4 +172,44 @@ describe("InviteMemberDrawer", () => {
     await waitFor(() => expect(invite).toHaveBeenCalledTimes(1));
     expect(invite.mock.calls[0][0]).not.toHaveProperty("youthRepublicVolunteerCode");
   });
+
+  it("shows an inline loading spinner while searching and anchors the dropdown directly below the input", async () => {
+    const user = userEvent.setup();
+    let resolveSearch!: (val: { members: Array<{ volunteerCode: string; fullName: string; email: string; avatarUrl: null }> }) => void;
+    searchYouthRepublicMembers.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveSearch = resolve; }),
+    );
+
+    render(<InviteMemberDrawer open onClose={vi.fn()} />);
+
+    const yrInput = screen.getByLabelText("Youth Republic ID");
+    await user.type(yrInput, "So");
+
+    // Spinner appears inside the field immediately while debouncing / fetching
+    expect(screen.getByRole("status", { name: /Searching verified members/i })).toBeInTheDocument();
+    expect(yrInput).toHaveAttribute("aria-busy", "true");
+
+    await waitFor(() => expect(searchYouthRepublicMembers).toHaveBeenCalledTimes(1));
+
+    resolveSearch({
+      members: [
+        {
+          volunteerCode: "YR-2026-000001",
+          fullName: "Sohaib Bin Mohsin",
+          email: "sohaib@example.com",
+          avatarUrl: null,
+        },
+      ],
+    });
+
+    await waitFor(() => expect(screen.getByRole("listbox")).toBeInTheDocument());
+    expect(screen.queryByRole("status", { name: /Searching verified members/i })).not.toBeInTheDocument();
+    expect(yrInput).not.toHaveAttribute("aria-busy");
+
+    // Dropdown shares the input's relative wrapper (not the outer form-group containing helper text)
+    const listbox = screen.getByRole("listbox");
+    const helperText = screen.getByText(/Optional\. Leave blank/i);
+    expect(listbox.parentElement).toBe(yrInput.parentElement);
+    expect(listbox.parentElement).not.toContainElement(helperText);
+  });
 });

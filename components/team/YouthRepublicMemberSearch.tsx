@@ -184,135 +184,158 @@ export function YouthRepublicMemberSearch({
   return (
     <>
       <div
-        ref={dropdownRef}
         className="form-group"
-        style={{ position: "relative", ...(marginBottom ? { marginBottom } : {}) }}
+        style={marginBottom ? { marginBottom } : undefined}
       >
         <label className="form-label" htmlFor={inputId}>
           {label}
         </label>
-        <input
-          id={inputId}
-          aria-label={ariaLabel}
-          type="text"
-          className="form-input"
-          placeholder={placeholder}
-          value={query}
-          onChange={(e) => {
-            const nextQuery = e.target.value;
-            if (nextQuery.trim().length < 2) {
-              setIsDropdownOpen(false);
-            }
-            onQueryChange(nextQuery);
-          }}
-          onFocus={() => {
-            if (shouldSearch && searchResults.length > 0) {
-              setIsDropdownOpen(true);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-            }
-          }}
-        />
-
-        {/* Floating Autocomplete Dropdown (verified members only) */}
-        {shouldSearch && isDropdownOpen && (
-          <div
-            role="listbox"
-            aria-label="Volunteer search results"
-            style={{
-              position: "absolute",
-              top: "100%",
-              left: 0,
-              right: 0,
-              zIndex: 50,
-              marginTop: "4px",
-              backgroundColor: "#ffffff",
-              border: "1px solid var(--line, #e2e8f0)",
-              borderRadius: "12px",
-              boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)",
-              maxHeight: "260px",
-              overflowY: "auto",
+        <div ref={dropdownRef} style={{ position: "relative" }}>
+          <input
+            id={inputId}
+            aria-label={ariaLabel}
+            aria-busy={isSearching || undefined}
+            type="text"
+            className="form-input"
+            placeholder={placeholder}
+            value={query}
+            style={{ paddingRight: "2.25rem" }}
+            onChange={(e) => {
+              const nextQuery = e.target.value;
+              if (nextQuery.trim().length < 2) {
+                setIsDropdownOpen(false);
+              }
+              onQueryChange(nextQuery);
             }}
-            className="absolute z-50 mt-1 w-full bg-white border rounded-xl shadow-lg"
-          >
-            {isSearching ? (
-              <div style={{ padding: "0.75rem 1rem", fontSize: "var(--text-sm)", color: "var(--ink-2)" }}>
-                Searching members…
-              </div>
-            ) : searchResults.length === 0 ? (
-              <div
-                style={{ padding: "0.75rem 1rem", fontSize: "var(--text-sm)", color: "var(--ink-2)" }}
-              >
-                {"No active verified members found matching '" + trimmed + "'"}
-              </div>
-            ) : (
-              searchResults.map((m) => (
-                <div
-                  key={m.volunteerCode}
-                  role="option"
-                  aria-selected={selectedMember?.volunteerCode === m.volunteerCode}
-                  tabIndex={0}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                  }}
-                  onClick={() => handleOptionSelect(m)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      handleOptionSelect(m);
-                    }
-                  }}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "0.6rem 0.85rem",
-                    cursor: "pointer",
-                    borderBottom: "1px solid var(--line, #f1f5f9)",
-                  }}
-                  className="search-result-item hover:bg-[var(--surface-sunken,#f8fafc)]"
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
-                    <MemberAvatar avatarUrl={m.avatarUrl} fullName={m.fullName} size={32} />
-                    <div style={{ minWidth: 0 }}>
-                      <div
-                        className="font-bold text-sm text-[var(--ink)]"
-                        style={{ fontWeight: 600, fontSize: "var(--text-sm)", color: "var(--ink)" }}
-                      >
-                        {m.fullName}
-                      </div>
-                      {m.email && (
-                        <div
-                          className="text-xs text-[var(--ink-2)]"
-                          style={{ fontSize: "var(--text-xs)", color: "var(--ink-2)" }}
-                        >
-                          {m.email}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <span
-                    className="font-mono text-xs bg-[var(--surface-sunken)] px-1.5 py-0.5 rounded border"
-                    style={{
-                      fontFamily: "monospace",
-                      fontSize: "11px",
-                      padding: "2px 6px",
-                      borderRadius: "4px",
-                      border: "1px solid var(--line, #e2e8f0)",
-                      background: "var(--surface-sunken, #f8fafc)",
-                      flexShrink: 0,
-                    }}
-                  >
-                    {m.volunteerCode}
-                  </span>
+            onFocus={() => {
+              if (shouldSearch && searchResults.length > 0) {
+                setIsDropdownOpen(true);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+              }
+            }}
+          />
+
+          {isSearching && (
+            <span
+              role="status"
+              aria-label="Searching verified members"
+              style={{
+                position: "absolute",
+                right: "0.75rem",
+                top: "50%",
+                transform: "translateY(-50%)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "var(--ink-2)",
+                pointerEvents: "none",
+              }}
+            >
+              <span className="btn-spinner" aria-hidden="true" style={{ width: 15, height: 15 }} />
+            </span>
+          )}
+
+          {/* Floating Autocomplete Dropdown (verified members only) */}
+          {shouldSearch && isDropdownOpen && (
+            <div
+              role="listbox"
+              aria-label="Volunteer search results"
+              style={{
+                position: "absolute",
+                top: "100%",
+                left: 0,
+                right: 0,
+                zIndex: 50,
+                marginTop: "4px",
+                backgroundColor: "#ffffff",
+                border: "1px solid var(--line, #e2e8f0)",
+                borderRadius: "12px",
+                boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)",
+                maxHeight: "260px",
+                overflowY: "auto",
+              }}
+              className="absolute z-50 mt-1 w-full bg-white border rounded-xl shadow-lg"
+            >
+              {isSearching ? (
+                <div style={{ padding: "0.75rem 1rem", fontSize: "var(--text-sm)", color: "var(--ink-2)" }}>
+                  Searching members…
                 </div>
-              ))
-            )}
-          </div>
-        )}
+              ) : searchResults.length === 0 ? (
+                <div
+                  style={{ padding: "0.75rem 1rem", fontSize: "var(--text-sm)", color: "var(--ink-2)" }}
+                >
+                  {"No active verified members found matching '" + trimmed + "'"}
+                </div>
+              ) : (
+                searchResults.map((m) => (
+                  <div
+                    key={m.volunteerCode}
+                    role="option"
+                    aria-selected={selectedMember?.volunteerCode === m.volunteerCode}
+                    tabIndex={0}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                    }}
+                    onClick={() => handleOptionSelect(m)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleOptionSelect(m);
+                      }
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "0.6rem 0.85rem",
+                      cursor: "pointer",
+                      borderBottom: "1px solid var(--line, #f1f5f9)",
+                    }}
+                    className="search-result-item hover:bg-[var(--surface-sunken,#f8fafc)]"
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
+                      <MemberAvatar avatarUrl={m.avatarUrl} fullName={m.fullName} size={32} />
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          className="font-bold text-sm text-[var(--ink)]"
+                          style={{ fontWeight: 600, fontSize: "var(--text-sm)", color: "var(--ink)" }}
+                        >
+                          {m.fullName}
+                        </div>
+                        {m.email && (
+                          <div
+                            className="text-xs text-[var(--ink-2)]"
+                            style={{ fontSize: "var(--text-xs)", color: "var(--ink-2)" }}
+                          >
+                            {m.email}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <span
+                      className="font-mono text-xs bg-[var(--surface-sunken)] px-1.5 py-0.5 rounded border"
+                      style={{
+                        fontFamily: "monospace",
+                        fontSize: "11px",
+                        padding: "2px 6px",
+                        borderRadius: "4px",
+                        border: "1px solid var(--line, #e2e8f0)",
+                        background: "var(--surface-sunken, #f8fafc)",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {m.volunteerCode}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
 
         {errorText && (
           <div style={{ color: "var(--red, #e11d48)", fontSize: "var(--text-xs)", marginTop: ".35rem" }}>
