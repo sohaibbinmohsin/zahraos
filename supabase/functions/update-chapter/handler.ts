@@ -1,5 +1,6 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { actorName, writeAuditLog } from "../_shared/auditLog.ts";
+import { syncChapterRosterVolunteers } from "../_shared/youthRepublicVolunteer.ts";
 
 export interface ChapterTeamMemberInput {
   volunteerCode: string;
@@ -21,11 +22,16 @@ export interface UpdateChapterInput {
   teamMembers?: ChapterTeamMemberInput[];
 }
 
+export interface UpdateChapterDeps {
+  syncRosterVolunteers?: typeof syncChapterRosterVolunteers;
+}
+
 export async function updateChapter(
   supabase: SupabaseClient,
   callerStaffId: string,
   callerPlatformOwner: boolean,
   input: UpdateChapterInput,
+  deps?: UpdateChapterDeps,
 ): Promise<{ chapterId: string }> {
   const { data: chapter, error: fetchError } = await supabase
     .from("chapters")
@@ -188,6 +194,21 @@ export async function updateChapter(
         .from("chapter_team_members")
         .upsert(toUpsert);
       if (upsertError) throw upsertError;
+
+      const volunteerCodes = [...new Set(toUpsert.map((row) => String(row.volunteer_code)))];
+      const syncRosterVolunteers = deps?.syncRosterVolunteers ?? syncChapterRosterVolunteers;
+      try {
+        await syncRosterVolunteers(
+          supabase,
+          callerStaffId,
+          callerPlatformOwner,
+          chapter.organization_id as string,
+          input.chapterId,
+          volunteerCodes,
+        );
+      } catch (syncErr) {
+        console.error("Failed to index chapter roster volunteers in Youth Republic:", syncErr);
+      }
     }
   }
 

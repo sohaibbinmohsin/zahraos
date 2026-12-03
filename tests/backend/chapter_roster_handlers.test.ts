@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { lookupYouthRepublicMember } from "@/supabase/functions/lookup-youth-republic-member/handler";
 import { updateChapter } from "@/supabase/functions/update-chapter/handler";
 import { listChapterTeamMembers } from "@/supabase/functions/list-chapter-team-members/handler";
+import { indexYouthRepublicOrgVolunteers } from "@/supabase/functions/_shared/youthRepublicVolunteer";
 
 describe("Backend Handlers: Youth Republic Member Lookup & Chapter Team Roster", () => {
   const mockOrgId = "org-111";
@@ -639,6 +640,165 @@ describe("Backend Handlers: Youth Republic Member Lookup & Chapter Team Roster",
       expect(inserted).toBeDefined();
       expect(inserted?.full_name).toBe("Brand New Member");
       expect(inserted?.designation).toBe("General Secretary");
+    });
+
+    it("indexes saved chapter roster volunteer codes into Youth Republic org_volunteer_index", async () => {
+      const { client } = createMockSupabase({ orgTier: "admin" });
+      const syncRosterVolunteers = vi.fn().mockResolvedValue({
+        indexedVolunteerIds: ["vol-1", "vol-3"],
+        skippedCodes: [],
+      });
+
+      await updateChapter(
+        client,
+        mockCallerId,
+        false,
+        {
+          chapterId: mockChapterId,
+          teamMembers: [
+            {
+              volunteerCode: "yr-2026-001",
+              fullName: "Member One",
+              designation: "President",
+              term: "2024–2025",
+              status: "alumni",
+            },
+            {
+              volunteerCode: "YR-2026-001",
+              fullName: "Member One",
+              designation: "Advisor",
+              term: "2025–2026",
+              status: "active",
+            },
+            {
+              volunteerCode: "yr-2026-003",
+              fullName: "Member Three",
+              designation: "General Secretary",
+              term: "2025–2026",
+              status: "active",
+            },
+          ],
+        },
+        { syncRosterVolunteers },
+      );
+
+      expect(syncRosterVolunteers).toHaveBeenCalledTimes(1);
+      expect(syncRosterVolunteers).toHaveBeenCalledWith(
+        client,
+        mockCallerId,
+        false,
+        mockOrgId,
+        mockChapterId,
+        ["YR-2026-001", "YR-2026-003"],
+      );
+    });
+
+    it("does not call syncRosterVolunteers when teamMembers is empty or omitted", async () => {
+      const { client } = createMockSupabase({ orgTier: "admin" });
+      const syncRosterVolunteers = vi.fn();
+
+      await updateChapter(
+        client,
+        mockCallerId,
+        false,
+        { chapterId: mockChapterId, name: "Renamed Chapter" },
+        { syncRosterVolunteers },
+      );
+      expect(syncRosterVolunteers).not.toHaveBeenCalled();
+
+      await updateChapter(
+        client,
+        mockCallerId,
+        false,
+        { chapterId: mockChapterId, teamMembers: [] },
+        { syncRosterVolunteers },
+      );
+      expect(syncRosterVolunteers).not.toHaveBeenCalled();
+    });
+
+    it("still succeeds saving chapter roster when Youth Republic volunteer indexing fails", async () => {
+      const { client, db } = createMockSupabase({ orgTier: "admin" });
+      const syncRosterVolunteers = vi.fn().mockRejectedValue(new Error("youth_republic_unavailable"));
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await updateChapter(
+        client,
+        mockCallerId,
+        false,
+        {
+          chapterId: mockChapterId,
+          teamMembers: [
+            {
+              volunteerCode: "YR-2026-009",
+              fullName: "Resilient Member",
+              designation: "Lead",
+              term: "2026-2027",
+              status: "active",
+            },
+          ],
+        },
+        { syncRosterVolunteers },
+      );
+
+      expect(result).toEqual({ chapterId: mockChapterId });
+      expect(db.chapter_team_members.find((m) => m.volunteer_code === "YR-2026-009")).toBeDefined();
+      expect(errorSpy).toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+  });
+
+  describe("indexYouthRepublicOrgVolunteers", () => {
+    it("posts deduplicated uppercase volunteer codes to index-org-volunteers", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ indexedVolunteerIds: ["vol-1"], skippedCodes: ["YR-9999-999999"] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const res = await indexYouthRepublicOrgVolunteers(
+        "https://yr.supabase.co/functions/v1/",
+        "staff-jwt-token",
+        mockOrgId,
+        mockChapterId,
+        [" yr-2026-001 ", "YR-2026-001", "yr-9999-999999", ""],
+      );
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://yr.supabase.co/functions/v1/index-org-volunteers",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer staff-jwt-token",
+          },
+          body: JSON.stringify({
+            organizationId: mockOrgId,
+            chapterId: mockChapterId,
+            volunteerCodes: ["YR-2026-001", "YR-9999-999999"],
+          }),
+        },
+      );
+      expect(res).toEqual({ indexedVolunteerIds: ["vol-1"], skippedCodes: ["YR-9999-999999"] });
+      vi.unstubAllGlobals();
+    });
+
+    it("skips HTTP call when volunteerCodes is empty", async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      const res = await indexYouthRepublicOrgVolunteers(
+        "https://yr.supabase.co/functions/v1",
+        "staff-jwt-token",
+        mockOrgId,
+        mockChapterId,
+        ["", "   "],
+      );
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(res).toEqual({ indexedVolunteerIds: [], skippedCodes: [] });
+      vi.unstubAllGlobals();
     });
   });
 
