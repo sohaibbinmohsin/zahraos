@@ -3,9 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const invite = vi.fn().mockResolvedValue({ staffId: "s9", invitationId: "i9", temporaryPassword: "Rizq-Abcd-2345!" });
+const searchYouthRepublicMembers = vi.fn();
 const refresh = vi.fn();
 const showToast = vi.fn();
-vi.mock("@/lib/platformFunctions", () => ({ inviteStaffMember: (...a: unknown[]) => invite(...a) }));
+vi.mock("@/lib/platformFunctions", () => ({
+  inviteStaffMember: (...a: unknown[]) => invite(...a),
+  searchYouthRepublicMembers: (...a: unknown[]) => searchYouthRepublicMembers(...a),
+}));
 vi.mock("@/components/shell/ToastContext", () => ({ useToast: () => ({ showToast }) }));
 vi.mock("@/components/team/TeamAccessProvider", () => ({
   useTeamAccess: () => ({
@@ -24,7 +28,19 @@ vi.mock("@/components/team/TeamAccessProvider", () => ({
 import { InviteMemberDrawer } from "./InviteMemberDrawer";
 
 describe("InviteMemberDrawer", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    searchYouthRepublicMembers.mockResolvedValue({
+      members: [
+        {
+          volunteerCode: "YR-2026-000100",
+          fullName: "Zainab Tariq",
+          email: "zainab@example.com",
+          avatarUrl: "https://example.com/zainab.png",
+        },
+      ],
+    });
+  });
 
   it("creates the member, then reveals the temporary password instead of closing", async () => {
     const user = userEvent.setup();
@@ -79,5 +95,81 @@ describe("InviteMemberDrawer", () => {
     await user.click(screen.getByRole("button", { name: "Create Member" }));
     expect(invite).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledWith("Please enter the member's full name and work email.", "error");
+  });
+
+  it("searches verified Youth Republic members, selects from dropdown, and sends volunteerCode on submit", async () => {
+    const user = userEvent.setup();
+    render(<InviteMemberDrawer open onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText(/Full Name/i), "Zainab Tariq");
+    await user.type(screen.getByLabelText(/Work Email/i), "zainab@x.org");
+
+    const yrInput = screen.getByLabelText("Youth Republic ID");
+    await user.type(yrInput, "Za");
+
+    await waitFor(() => {
+      expect(searchYouthRepublicMembers).toHaveBeenCalledWith(
+        { organizationId: "org-1", query: "Za" },
+        "access-token",
+      );
+    });
+
+    await waitFor(() => expect(screen.getByRole("listbox")).toBeInTheDocument());
+    expect(screen.getByText("YR-2026-000100")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("option"));
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(yrInput).toHaveValue("Zainab Tariq (YR-2026-000100)");
+    expect(screen.getByText("Verified YR Member")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create Member" }));
+
+    await waitFor(() => expect(invite).toHaveBeenCalledTimes(1));
+    expect(invite.mock.calls[0][0].youthRepublicVolunteerCode).toBe("YR-2026-000100");
+  });
+
+  it("shows empty verified-member state and blocks submit when an unverified search query is not selected", async () => {
+    const user = userEvent.setup();
+    searchYouthRepublicMembers.mockResolvedValueOnce({ members: [] });
+    render(<InviteMemberDrawer open onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText(/Full Name/i), "Pending Member");
+    await user.type(screen.getByLabelText(/Work Email/i), "pending@x.org");
+    await user.type(screen.getByLabelText("Youth Republic ID"), "PendingUser");
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("No active verified members found matching 'PendingUser'"),
+      ).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Create Member" }));
+
+    expect(invite).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Please select a verified Youth Republic member from the search results, or leave blank."),
+    ).toBeInTheDocument();
+  });
+
+  it("allows clearing a selected Youth Republic member before creating", async () => {
+    const user = userEvent.setup();
+    render(<InviteMemberDrawer open onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText(/Full Name/i), "Tariq Mehmood");
+    await user.type(screen.getByLabelText(/Work Email/i), "tariq@x.org");
+    await user.type(screen.getByLabelText("Youth Republic ID"), "Zainab");
+
+    await waitFor(() => expect(screen.getByRole("option")).toBeInTheDocument());
+    await user.click(screen.getByRole("option"));
+    expect(screen.getByText("Verified YR Member")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Clear selected Youth Republic member/i }));
+    expect(screen.queryByText("Verified YR Member")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Youth Republic ID")).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: "Create Member" }));
+    await waitFor(() => expect(invite).toHaveBeenCalledTimes(1));
+    expect(invite.mock.calls[0][0]).not.toHaveProperty("youthRepublicVolunteerCode");
   });
 });

@@ -5,8 +5,6 @@ import { useToast } from "@/components/shell/ToastContext";
 import { LoadingButton } from "@/components/ui/LoadingButton";
 import {
   listChapterTeamMembers,
-  lookupYouthRepublicMember,
-  searchYouthRepublicMembers,
   requestPublicAssetUpload,
   updateChapter,
   type ChapterRow,
@@ -14,6 +12,11 @@ import {
   type ChapterTeamMemberRow,
   type YouthRepublicMemberLookupResult,
 } from "@/lib/platformFunctions";
+import {
+  formatSelectedMember,
+  MemberAvatar,
+  YouthRepublicMemberSearch,
+} from "./YouthRepublicMemberSearch";
 
 export interface ChapterRecord {
   id: string;
@@ -44,74 +47,6 @@ interface LocalRosterMember {
   designation: string;
   term: string | null;
   status: "active" | "alumni";
-}
-
-function initials(name: string) {
-  return (name || "YR")
-    .split(" ")
-    .map((p) => p[0])
-    .filter(Boolean)
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
-}
-
-function MemberAvatar({
-  avatarUrl,
-  fullName,
-  size = 32,
-  className = "avatar",
-}: {
-  avatarUrl?: string | null;
-  fullName: string;
-  size?: number;
-  className?: string;
-}) {
-  const [imgError, setImgError] = useState(false);
-
-  useEffect(() => {
-    setImgError(false);
-  }, [avatarUrl]);
-
-  if (avatarUrl && avatarUrl.trim() && !imgError) {
-    return (
-      <img
-        src={avatarUrl}
-        alt={fullName}
-        onError={() => setImgError(true)}
-        className={className}
-        style={{
-          width: size,
-          height: size,
-          borderRadius: "50%",
-          objectFit: "cover",
-          flexShrink: 0,
-        }}
-      />
-    );
-  }
-
-  return (
-    <div
-      className={className}
-      aria-label={fullName}
-      style={{
-        width: size,
-        height: size,
-        borderRadius: "50%",
-        backgroundColor: "var(--surface-sunken, #f1f5f9)",
-        display: "grid",
-        placeItems: "center",
-        fontSize: size <= 32 ? "var(--text-xs)" : "var(--text-sm)",
-        fontWeight: 600,
-        color: "var(--ink-2)",
-        flexShrink: 0,
-        userSelect: "none",
-      }}
-    >
-      {initials(fullName)}
-    </div>
-  );
 }
 
 function getDefaultTerm(): string {
@@ -146,78 +81,14 @@ export function EditChapterDrawer({
 
   // Add Member state
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<YouthRepublicMemberLookupResult[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [yrVerifying, setYrVerifying] = useState(false);
   const [verifiedVolunteer, setVerifiedVolunteer] = useState<YouthRepublicMemberLookupResult | null>(null);
-  const [lookupError, setLookupError] = useState<string | null>(null);
   const [designationInput, setDesignationInput] = useState("");
   const [designationError, setDesignationError] = useState<string | null>(null);
   const [termInput, setTermInput] = useState(getDefaultTerm);
-  const dropdownRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Submission state
   const [saving, setSaving] = useState(false);
-
-  // Close dropdown on click outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsDropdownOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, []);
-
-  // Debounced search autocomplete (300ms)
-  useEffect(() => {
-    let cancelled = false;
-    const trimmed = searchQuery.trim();
-    if (verifiedVolunteer && `${verifiedVolunteer.fullName} (${verifiedVolunteer.volunteerCode})` === trimmed) {
-      setIsDropdownOpen(false);
-      return;
-    }
-
-    if (trimmed.length < 2 || !organizationId) {
-      setSearchResults([]);
-      setIsSearching(false);
-      setIsDropdownOpen(false);
-      return;
-    }
-
-    setIsSearching(true);
-    const timer = setTimeout(async () => {
-      try {
-        const res = await searchYouthRepublicMembers(
-          { organizationId, query: trimmed },
-          accessToken
-        );
-        if (!cancelled) {
-          setSearchResults(res.members || []);
-          setIsDropdownOpen(true);
-        }
-      } catch {
-        if (!cancelled) {
-          setSearchResults([]);
-          setIsDropdownOpen(true);
-        }
-      } finally {
-        if (!cancelled) {
-          setIsSearching(false);
-        }
-      }
-    }, 300);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [searchQuery, organizationId, accessToken, verifiedVolunteer]);
 
   useEffect(() => {
     if (open && chapter) {
@@ -228,11 +99,7 @@ export function EditChapterDrawer({
       setLogoUrl(existingLogo);
       setLogoError(false);
       setVerifiedVolunteer(null);
-      setLookupError(null);
       setSearchQuery("");
-      setSearchResults([]);
-      setIsSearching(false);
-      setIsDropdownOpen(false);
       setDesignationInput("");
       setDesignationError(null);
       setTermInput(getDefaultTerm());
@@ -299,53 +166,15 @@ export function EditChapterDrawer({
 
   function handleSelectMember(selected: YouthRepublicMemberLookupResult) {
     setVerifiedVolunteer(selected);
-    setSearchQuery(`${selected.fullName} (${selected.volunteerCode})`);
-    setIsDropdownOpen(false);
-    setLookupError(null);
+    setSearchQuery(formatSelectedMember(selected));
     setDesignationError(null);
     const designationInputEl = document.getElementById("designation-input");
     designationInputEl?.focus();
   }
 
-  async function handleVerifyId() {
-    const query = searchQuery.trim();
-    if (!query || !organizationId) return;
-
-    setYrVerifying(true);
-    setLookupError(null);
-    setDesignationError(null);
-    setVerifiedVolunteer(null);
-    setIsDropdownOpen(false);
-
-    try {
-      const codeMatch = query.match(/\((YR-[^)]+)\)/i);
-      const youthRepublicId = codeMatch ? codeMatch[1] : query;
-
-      const res = await lookupYouthRepublicMember(
-        { organizationId, youthRepublicId },
-        accessToken
-      );
-      if (!res || !res.volunteerCode) {
-        setLookupError("No verified Youth Republic account found with this ID.");
-      } else {
-        setVerifiedVolunteer(res);
-      }
-    } catch (err) {
-      if (err instanceof Error && err.message === "volunteer_pending_verification") {
-        setLookupError(
-          "This Youth Republic account is not verified. Pending and rejected accounts cannot be added to chapter leadership."
-        );
-      } else {
-        setLookupError("No verified Youth Republic account found with this ID.");
-      }
-    } finally {
-      setYrVerifying(false);
-    }
-  }
-
   function handleAddMember() {
     if (!verifiedVolunteer) {
-      showToast("Please verify a Youth Republic ID first.", "error");
+      showToast("Please select a verified Youth Republic member first.", "error");
       return;
     }
     if (!designationInput.trim()) {
@@ -381,8 +210,6 @@ export function EditChapterDrawer({
     setRoster((prev) => [...prev, newMember]);
     setVerifiedVolunteer(null);
     setSearchQuery("");
-    setSearchResults([]);
-    setIsDropdownOpen(false);
     setDesignationInput("");
     setDesignationError(null);
     setActiveTab("active");
@@ -759,180 +586,25 @@ export function EditChapterDrawer({
                   Add Team Member
                 </div>
 
-                {/* YR ID Verification & Autocomplete Input */}
-                <div ref={dropdownRef} className="form-group" style={{ position: "relative", marginBottom: ".75rem" }}>
-                  <label className="form-label" htmlFor="yr-id-input">
-                    Verify Youth Republic ID
-                  </label>
-                  <div style={{ display: "flex", gap: ".5rem" }}>
-                    <input
-                      id="yr-id-input"
-                      aria-label="Youth Republic ID"
-                      type="text"
-                      className="form-input"
-                      placeholder="Search by name, email, or YR ID..."
-                      value={searchQuery}
-                      onChange={(e) => {
-                        setSearchQuery(e.target.value);
-                        if (lookupError) setLookupError(null);
-                      }}
-                      onFocus={() => {
-                        if (searchQuery.trim().length >= 2 && searchResults.length > 0) {
-                          setIsDropdownOpen(true);
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleVerifyId();
-                        }
-                      }}
-                    />
-                    <LoadingButton
-                      className="btn btn-secondary btn-sm"
-                      disabled={yrVerifying || !searchQuery.trim()}
-                      loading={yrVerifying}
-                      loadingText="Verifying…"
-                      onClick={handleVerifyId}
-                    >
-                      Verify ID
-                    </LoadingButton>
-                  </div>
-
-                  {/* Floating Autocomplete Dropdown */}
-                  {isDropdownOpen && searchQuery.trim().length >= 2 && (
-                    <div
-                      role="listbox"
-                      aria-label="Volunteer search results"
-                      style={{
-                        position: "absolute",
-                        top: "100%",
-                        left: 0,
-                        right: 0,
-                        zIndex: 50,
-                        marginTop: "4px",
-                        backgroundColor: "#ffffff",
-                        border: "1px solid var(--line, #e2e8f0)",
-                        borderRadius: "12px",
-                        boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)",
-                        maxHeight: "260px",
-                        overflowY: "auto",
-                      }}
-                      className="absolute z-50 mt-1 w-full bg-white border rounded-xl shadow-lg"
-                    >
-                      {isSearching ? (
-                        <div style={{ padding: "0.75rem 1rem", fontSize: "var(--text-sm)", color: "var(--ink-2)" }}>
-                          Searching members…
-                        </div>
-                      ) : searchResults.length === 0 ? (
-                        <div
-                          style={{ padding: "0.75rem 1rem", fontSize: "var(--text-sm)", color: "var(--ink-2)" }}
-                        >
-                          {"No active verified members found matching '" + searchQuery.trim() + "'"}
-                        </div>
-                      ) : (
-                        searchResults.map((m) => (
-                          <div
-                            key={m.volunteerCode}
-                            role="option"
-                            aria-selected={verifiedVolunteer?.volunteerCode === m.volunteerCode}
-                            tabIndex={0}
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                            }}
-                            onClick={() => handleSelectMember(m)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                handleSelectMember(m);
-                              }
-                            }}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              padding: "0.6rem 0.85rem",
-                              cursor: "pointer",
-                              borderBottom: "1px solid var(--line, #f1f5f9)",
-                            }}
-                            className="search-result-item hover:bg-[var(--surface-sunken,#f8fafc)]"
-                          >
-                            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
-                              <MemberAvatar avatarUrl={m.avatarUrl} fullName={m.fullName} size={32} />
-                              <div style={{ minWidth: 0 }}>
-                                <div
-                                  className="font-bold text-sm text-[var(--ink)]"
-                                  style={{ fontWeight: 600, fontSize: "var(--text-sm)", color: "var(--ink)" }}
-                                >
-                                  {m.fullName}
-                                </div>
-                                {m.email && (
-                                  <div
-                                    className="text-xs text-[var(--ink-2)]"
-                                    style={{ fontSize: "var(--text-xs)", color: "var(--ink-2)" }}
-                                  >
-                                    {m.email}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                            <span
-                              className="font-mono text-xs bg-[var(--surface-sunken)] px-1.5 py-0.5 rounded border"
-                              style={{
-                                fontFamily: "monospace",
-                                fontSize: "11px",
-                                padding: "2px 6px",
-                                borderRadius: "4px",
-                                border: "1px solid var(--line, #e2e8f0)",
-                                background: "var(--surface-sunken, #f8fafc)",
-                                flexShrink: 0,
-                              }}
-                            >
-                              {m.volunteerCode}
-                            </span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  )}
-
-                  {lookupError && (
-                    <div style={{ color: "var(--red, #e11d48)", fontSize: "var(--text-xs)", marginTop: ".35rem" }}>
-                      {lookupError}
-                    </div>
-                  )}
-                </div>
-
-                {/* Volunteer Confirmation Card */}
-                {verifiedVolunteer && (
-                  <div
-                    style={{
-                      background: "#fff",
-                      border: "1px solid var(--line)",
-                      borderRadius: 6,
-                      padding: ".65rem .85rem",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      marginBottom: ".85rem",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: ".65rem" }}>
-                      <MemberAvatar avatarUrl={verifiedVolunteer.avatarUrl} fullName={verifiedVolunteer.fullName} size={32} />
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: "var(--text-sm)" }}>
-                          {verifiedVolunteer.fullName}
-                        </div>
-                        {verifiedVolunteer.email && (
-                          <div style={{ fontSize: "var(--text-xs)", color: "var(--ink-2)" }}>
-                            {verifiedVolunteer.email}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <span className="badge badge-pos">Verified YR Member</span>
-                  </div>
-                )}
+                {/* Verified Youth Republic Member Search Autocomplete */}
+                <YouthRepublicMemberSearch
+                  id="yr-id-input"
+                  label="Youth Republic ID"
+                  ariaLabel="Youth Republic ID"
+                  placeholder="Search by name, email, or YR ID..."
+                  organizationId={organizationId}
+                  accessToken={accessToken}
+                  query={searchQuery}
+                  onQueryChange={(nextQuery) => {
+                    setSearchQuery(nextQuery);
+                    if (verifiedVolunteer && nextQuery.trim() !== formatSelectedMember(verifiedVolunteer)) {
+                      setVerifiedVolunteer(null);
+                    }
+                  }}
+                  selectedMember={verifiedVolunteer}
+                  onSelectMember={handleSelectMember}
+                  marginBottom=".75rem"
+                />
 
                 {/* Designation & Term Inputs */}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: ".65rem", marginBottom: ".75rem" }}>

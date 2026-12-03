@@ -25,6 +25,8 @@ export function EditMemberDrawer({ memberId, onClose }: { memberId: string | nul
   const [status, setStatus] = useState<"active" | "invited" | "deactivated">("active");
   const [expiresAt, setExpiresAt] = useState("");
   const [youthRepublicId, setYouthRepublicId] = useState("");
+  const [hasUnverifiedYrQuery, setHasUnverifiedYrQuery] = useState(false);
+  const [yrFieldError, setYrFieldError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "remove" | "password" | null>(null);
   const [issuedPassword, setIssuedPassword] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -35,6 +37,8 @@ export function EditMemberDrawer({ memberId, onClose }: { memberId: string | nul
       setStatus(member.status);
       setExpiresAt(member.expiresAt ? member.expiresAt.slice(0, 10) : "");
       setYouthRepublicId(member.youthRepublicVolunteerCode ?? "");
+      setHasUnverifiedYrQuery(false);
+      setYrFieldError(null);
       setIssuedPassword(null);
       setCopied(false);
     }
@@ -47,6 +51,12 @@ export function EditMemberDrawer({ memberId, onClose }: { memberId: string | nul
 
   async function save() {
     if (!member || !organizationId || !accessToken) return;
+    if (askForYouthRepublicId && hasUnverifiedYrQuery) {
+      const msg = "Please select a verified Youth Republic member from the search results, or leave blank.";
+      setYrFieldError(msg);
+      showToast(msg, "error");
+      return;
+    }
     setBusy("save");
     try {
       await updateStaffAccess({
@@ -206,7 +216,21 @@ export function EditMemberDrawer({ memberId, onClose }: { memberId: string | nul
               </div>
 
               {askForYouthRepublicId && (
-                <YouthRepublicIdField value={youthRepublicId} onChange={setYouthRepublicId} />
+                <YouthRepublicIdField
+                  key={member.id}
+                  value={youthRepublicId}
+                  onChange={(nextValue) => {
+                    setYouthRepublicId(nextValue);
+                    if (yrFieldError) setYrFieldError(null);
+                  }}
+                  organizationId={organizationId ?? ""}
+                  accessToken={accessToken ?? ""}
+                  onUnverifiedQueryChange={(unverified) => {
+                    setHasUnverifiedYrQuery(unverified);
+                    if (!unverified && yrFieldError) setYrFieldError(null);
+                  }}
+                  error={yrFieldError}
+                />
               )}
 
               <div className="form-group">

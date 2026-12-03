@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const listChapterTeamMembers = vi.fn();
-const lookupYouthRepublicMember = vi.fn();
 const searchYouthRepublicMembers = vi.fn();
 const updateChapter = vi.fn();
 const requestPublicAssetUpload = vi.fn();
@@ -11,7 +10,6 @@ const showToast = vi.fn();
 
 vi.mock("@/lib/platformFunctions", () => ({
   listChapterTeamMembers: (...a: unknown[]) => listChapterTeamMembers(...a),
-  lookupYouthRepublicMember: (...a: unknown[]) => lookupYouthRepublicMember(...a),
   searchYouthRepublicMembers: (...a: unknown[]) => searchYouthRepublicMembers(...a),
   updateChapter: (...a: unknown[]) => updateChapter(...a),
   requestPublicAssetUpload: (...a: unknown[]) => requestPublicAssetUpload(...a),
@@ -63,12 +61,6 @@ describe("EditChapterDrawer", () => {
     vi.clearAllMocks();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
     listChapterTeamMembers.mockResolvedValue({ teamMembers: [...mockExistingMembers] });
-    lookupYouthRepublicMember.mockResolvedValue({
-      volunteerCode: "YR-2026-000100",
-      fullName: "Zainab Tariq",
-      email: "zainab@example.com",
-      avatarUrl: "https://example.com/zainab.png",
-    });
     searchYouthRepublicMembers.mockResolvedValue({
       members: [
         {
@@ -148,7 +140,23 @@ describe("EditChapterDrawer", () => {
     expect(showToast).toHaveBeenCalledWith("Logo uploaded successfully.");
   });
 
-  it("verifies Youth Republic ID and displays volunteer confirmation card", async () => {
+  it("does not render a Verify ID button in the Add Team Member form", async () => {
+    render(
+      <EditChapterDrawer
+        open={true}
+        onClose={vi.fn()}
+        chapter={mockChapter}
+        organizationId="org-1"
+        accessToken="access-token"
+      />
+    );
+
+    await waitFor(() => expect(screen.getByText("Sara Noor")).toBeInTheDocument());
+    expect(screen.getByLabelText(/Youth Republic ID/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Verify ID/i })).not.toBeInTheDocument();
+  });
+
+  it("clears selected verified volunteer if user edits the search input afterwards", async () => {
     const user = userEvent.setup();
     render(
       <EditChapterDrawer
@@ -162,72 +170,16 @@ describe("EditChapterDrawer", () => {
 
     const yrInput = screen.getByLabelText(/Youth Republic ID/i);
     await user.type(yrInput, "YR-2026-000100");
+    await waitFor(() => expect(screen.getByRole("option")).toBeInTheDocument());
+    await user.click(screen.getByRole("option"));
 
-    const verifyBtn = screen.getByRole("button", { name: /Verify ID/i });
-    await user.click(verifyBtn);
-
-    await waitFor(() => {
-      expect(lookupYouthRepublicMember).toHaveBeenCalledWith(
-        { organizationId: "org-1", youthRepublicId: "YR-2026-000100" },
-        "access-token"
-      );
-    });
-
-    expect(screen.getByText("Zainab Tariq")).toBeInTheDocument();
-    expect(screen.getByText("zainab@example.com")).toBeInTheDocument();
     expect(screen.getByText("Verified YR Member")).toBeInTheDocument();
-  });
+    expect(screen.getByRole("button", { name: /Add to Chapter Roster/i })).not.toBeDisabled();
 
-  it("shows error when YR ID lookup returns not found", async () => {
-    const user = userEvent.setup();
-    lookupYouthRepublicMember.mockRejectedValueOnce(new Error("not_found"));
-
-    render(
-      <EditChapterDrawer
-        open={true}
-        onClose={vi.fn()}
-        chapter={mockChapter}
-        organizationId="org-1"
-        accessToken="access-token"
-      />
-    );
-
-    const yrInput = screen.getByLabelText(/Youth Republic ID/i);
-    await user.type(yrInput, "YR-9999-999999");
-    await user.click(screen.getByRole("button", { name: /Verify ID/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText("No verified Youth Republic account found with this ID.")).toBeInTheDocument();
-    });
+    // Editing the input clears the previous verified selection
+    await user.type(yrInput, "x");
     expect(screen.queryByText("Verified YR Member")).not.toBeInTheDocument();
-  });
-
-  it("shows that pending and rejected Youth Republic accounts are not verified", async () => {
-    const user = userEvent.setup();
-    lookupYouthRepublicMember.mockRejectedValueOnce(new Error("volunteer_pending_verification"));
-
-    render(
-      <EditChapterDrawer
-        open={true}
-        onClose={vi.fn()}
-        chapter={mockChapter}
-        organizationId="org-1"
-        accessToken="access-token"
-      />
-    );
-
-    const yrInput = screen.getByLabelText(/Youth Republic ID/i);
-    await user.type(yrInput, "YR-2026-000053");
-    await user.click(screen.getByRole("button", { name: /Verify ID/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(
-          "This Youth Republic account is not verified. Pending and rejected accounts cannot be added to chapter leadership."
-        )
-      ).toBeInTheDocument();
-    });
-    expect(screen.queryByText("Verified YR Member")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Add to Chapter Roster/i })).toBeDisabled();
   });
 
   it("adds verified volunteer to roster with custom designation and term", async () => {
@@ -244,9 +196,10 @@ describe("EditChapterDrawer", () => {
 
     await waitFor(() => expect(screen.getByText("Sara Noor")).toBeInTheDocument());
 
-    // Verify YR ID
+    // Search and select verified member from autocomplete
     await user.type(screen.getByLabelText(/Youth Republic ID/i), "YR-2026-000100");
-    await user.click(screen.getByRole("button", { name: /Verify ID/i }));
+    await waitFor(() => expect(screen.getByRole("option")).toBeInTheDocument());
+    await user.click(screen.getByRole("option"));
     await waitFor(() => expect(screen.getByText("Zainab Tariq")).toBeInTheDocument());
 
     // Add custom designation and term
@@ -262,7 +215,7 @@ describe("EditChapterDrawer", () => {
     expect(screen.getByText("Media & Communications Lead")).toBeInTheDocument();
     expect(screen.getByText("2026-2027")).toBeInTheDocument();
 
-    // Verification input and preview card should be cleared
+    // Search input and preview card should be cleared
     expect(screen.getByLabelText(/Youth Republic ID/i)).toHaveValue("");
     expect(screen.getByLabelText(/Designation/i)).toHaveValue("");
     expect(screen.queryByText("Verified YR Member")).not.toBeInTheDocument();
@@ -683,9 +636,10 @@ describe("EditChapterDrawer", () => {
       />
     );
 
-    // Verify YR ID
+    // Select verified member from autocomplete
     await user.type(screen.getByLabelText(/Youth Republic ID/i), "YR-2026-000100");
-    await user.click(screen.getByRole("button", { name: /Verify ID/i }));
+    await waitFor(() => expect(screen.getByRole("option")).toBeInTheDocument());
+    await user.click(screen.getByRole("option"));
     await waitFor(() => expect(screen.getByText("Zainab Tariq")).toBeInTheDocument());
 
     // Designation has required indicator
