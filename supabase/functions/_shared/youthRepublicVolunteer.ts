@@ -51,6 +51,74 @@ export async function resolveYouthRepublicVolunteer(
   );
 }
 
+export interface IndexedYouthRepublicVolunteers {
+  indexedVolunteerIds: string[];
+  skippedCodes: string[];
+}
+
+export async function indexYouthRepublicOrgVolunteers(
+  baseUrl: string,
+  staffToken: string,
+  organizationId: string,
+  chapterId: string | null,
+  volunteerCodes: string[],
+): Promise<IndexedYouthRepublicVolunteers> {
+  const normalizedCodes = [...new Set(volunteerCodes.map((c) => c.trim().toUpperCase()).filter(Boolean))];
+  if (normalizedCodes.length === 0) {
+    return { indexedVolunteerIds: [], skippedCodes: [] };
+  }
+
+  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/index-org-volunteers`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${staffToken}`,
+    },
+    body: JSON.stringify({
+      organizationId,
+      chapterId,
+      volunteerCodes: normalizedCodes,
+    }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(typeof body.error === "string" ? body.error : "youth_republic_unavailable");
+  }
+  return {
+    indexedVolunteerIds: Array.isArray(body.indexedVolunteerIds) ? body.indexedVolunteerIds.map(String) : [],
+    skippedCodes: Array.isArray(body.skippedCodes) ? body.skippedCodes.map(String) : [],
+  };
+}
+
+export async function syncChapterRosterVolunteers(
+  supabase: SupabaseClient,
+  staffId: string,
+  platformOwner: boolean,
+  organizationId: string,
+  chapterId: string,
+  volunteerCodes: string[],
+): Promise<IndexedYouthRepublicVolunteers> {
+  if (volunteerCodes.length === 0) {
+    return { indexedVolunteerIds: [], skippedCodes: [] };
+  }
+  // Skip dynamic Deno runtime import when running handler unit tests under Node/Vitest.
+  if (typeof (globalThis as { Deno?: unknown }).Deno === "undefined") {
+    return { indexedVolunteerIds: [], skippedCodes: [] };
+  }
+  const specifier = "./youthRepublicVolunteerLink.ts";
+  const link = await import(specifier) as {
+    indexYouthRepublicOrgVolunteersForStaff: typeof syncChapterRosterVolunteers;
+  };
+  return link.indexYouthRepublicOrgVolunteersForStaff(
+    supabase,
+    staffId,
+    platformOwner,
+    organizationId,
+    chapterId,
+    volunteerCodes,
+  );
+}
+
 export function volunteerLinkError(error: unknown): Error {
   const message = error instanceof Error ? error.message : "";
   if (message === "volunteer_not_found" || message === "volunteer_pending_verification") {
