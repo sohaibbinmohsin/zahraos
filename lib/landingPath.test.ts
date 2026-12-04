@@ -44,7 +44,14 @@ describe("firstAllowedDestination", () => {
   it("lands an identity verifier with no other access on the identity queue", () => {
     expect(firstAllowedDestination({ ...none, canVerifyIdentity: true })).toEqual({
       href: "/youth-republic/identity",
-      label: "Identity verification",
+      label: "Identity Verification",
+    });
+  });
+
+  it("lands a physical identity verifier with no other access on Identity Verification", () => {
+    expect(firstAllowedDestination({ ...none, canVerifyIdentityPhysical: true })).toEqual({
+      href: "/youth-republic/identity",
+      label: "Identity Verification",
     });
   });
 
@@ -69,9 +76,12 @@ describe("youthRepublicRedirectTarget", () => {
     ).toBeNull();
   });
 
-  it("keeps an identity verifier on the queue and sends everyone else away", () => {
+  it("keeps an identity verifier or physical verifier on Identity Verification and sends everyone else away", () => {
     expect(
       youthRepublicRedirectTarget({ ...none, canVerifyIdentity: true }, "/youth-republic/identity"),
+    ).toBeNull();
+    expect(
+      youthRepublicRedirectTarget({ ...none, canVerifyIdentityPhysical: true }, "/youth-republic/identity"),
     ).toBeNull();
     expect(
       youthRepublicRedirectTarget({ ...none, canViewDrives: true }, "/youth-republic/identity"),

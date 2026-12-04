@@ -1,5 +1,5 @@
 export const MODULE_CAPABILITIES = {
-  "youth-republic": ["drive", "publish", "triage", "hours", "volunteers"],
+  "youth-republic": ["drive", "publish", "triage", "hours", "volunteers", "identity_verification"],
   "team-governance": ["org_governance", "members", "roles", "audit", "inquiries"],
 } as const;
 
@@ -16,17 +16,18 @@ export const CAPABILITY_KEYS: CapabilityKey[] = [
 ];
 
 export const CAPABILITY_META: Record<CapabilityKey, { column: string; levels: CapabilityLevel[] }> = {
-  drive:          { column: "Drive Creation",       levels: ["granted", "read_only", "restricted"] },
-  publish:        { column: "Publish Noticeboard",  levels: ["granted", "read_only", "restricted"] },
-  triage:         { column: "Triage Apps",          levels: ["granted", "read_only", "restricted"] },
-  hours:          { column: "Approve Hours",        levels: ["granted", "read_only", "restricted"] },
-  volunteers:     { column: "Volunteer Directory",  levels: ["read_only", "restricted"] },
-  org_governance: { column: "Org Governance",       levels: ["granted", "read_only", "restricted"] },
-  members:        { column: "Team Members",         levels: ["granted", "read_only", "restricted"] },
-  roles:          { column: "Roles & Permissions",  levels: ["granted", "read_only", "restricted"] },
-  audit:          { column: "Audit Logs",           levels: ["read_only", "restricted"] },
-  inquiries:      { column: "Partner Inquiries",    levels: ["granted", "read_only", "restricted"] },
-  team:           { column: "Team Management",      levels: ["granted", "restricted"] },
+  drive:                 { column: "Drive Creation",        levels: ["granted", "read_only", "restricted"] },
+  publish:               { column: "Publish Noticeboard",   levels: ["granted", "read_only", "restricted"] },
+  triage:                { column: "Triage Apps",           levels: ["granted", "read_only", "restricted"] },
+  hours:                 { column: "Approve Hours",         levels: ["granted", "read_only", "restricted"] },
+  volunteers:            { column: "Volunteer Directory",   levels: ["read_only", "restricted"] },
+  identity_verification: { column: "Identity Verification", levels: ["granted", "restricted"] },
+  org_governance:        { column: "Org Governance",        levels: ["granted", "read_only", "restricted"] },
+  members:               { column: "Team Members",          levels: ["granted", "read_only", "restricted"] },
+  roles:                 { column: "Roles & Permissions",   levels: ["granted", "read_only", "restricted"] },
+  audit:                 { column: "Audit Logs",            levels: ["read_only", "restricted"] },
+  inquiries:             { column: "Partner Inquiries",     levels: ["granted", "read_only", "restricted"] },
+  team:                  { column: "Team Management",       levels: ["granted", "restricted"] },
 };
 
 export const RESTRICTED_GRID: CapabilityGrid = {
@@ -35,6 +36,7 @@ export const RESTRICTED_GRID: CapabilityGrid = {
   triage: "restricted",
   hours: "restricted",
   volunteers: "restricted",
+  identity_verification: "restricted",
   org_governance: "restricted",
   members: "restricted",
   roles: "restricted",
@@ -44,17 +46,18 @@ export const RESTRICTED_GRID: CapabilityGrid = {
 };
 
 const RULES: Record<CapabilityKey, { granted: string[]; read_only: string[] }> = {
-  drive:          { granted: ["opportunities:write", "opportunities:update", "opportunities:read"], read_only: ["opportunities:read"] },
-  publish:        { granted: ["noticeboard:write"],                                                read_only: ["noticeboard:read"] },
-  triage:         { granted: ["applications:update", "applications:read"],                         read_only: ["applications:read"] },
-  hours:          { granted: ["hours:update", "hours:write", "hours:read"],                        read_only: ["hours:read"] },
-  volunteers:     { granted: ["volunteers:read"],                          read_only: ["volunteers:read"] },
-  org_governance: { granted: ["chapters:write", "chapters:read"],          read_only: ["chapters:read"] },
-  members:        { granted: ["members:write", "members:read"],             read_only: ["members:read"] },
-  roles:          { granted: ["roles:write", "roles:read"],                 read_only: ["roles:read"] },
-  audit:          { granted: ["admin_action_log:read"],                     read_only: ["admin_action_log:read"] },
-  inquiries:      { granted: ["inquiries:write", "inquiries:read"],         read_only: ["inquiries:read"] },
-  team:           { granted: ["team:write"],                               read_only: [] },
+  drive:                 { granted: ["opportunities:write", "opportunities:update", "opportunities:read"], read_only: ["opportunities:read"] },
+  publish:               { granted: ["noticeboard:write"],                                                read_only: ["noticeboard:read"] },
+  triage:                { granted: ["applications:update", "applications:read"],                         read_only: ["applications:read"] },
+  hours:                 { granted: ["hours:update", "hours:write", "hours:read"],                        read_only: ["hours:read"] },
+  volunteers:            { granted: ["volunteers:read"],                          read_only: ["volunteers:read"] },
+  identity_verification: { granted: ["identity:verify_physical"],                 read_only: [] },
+  org_governance:        { granted: ["chapters:write", "chapters:read"],          read_only: ["chapters:read"] },
+  members:               { granted: ["members:write", "members:read"],             read_only: ["members:read"] },
+  roles:                 { granted: ["roles:write", "roles:read"],                 read_only: ["roles:read"] },
+  audit:                 { granted: ["admin_action_log:read"],                     read_only: ["admin_action_log:read"] },
+  inquiries:             { granted: ["inquiries:write", "inquiries:read"],         read_only: ["inquiries:read"] },
+  team:                  { granted: ["team:write"],                               read_only: [] },
 };
 
 export function gridToPermissionKeys(grid: CapabilityGrid): string[] {
@@ -89,6 +92,8 @@ export function permissionKeysToGrid(keys: string[]): CapabilityGrid {
 
   if (has("volunteers:read") || has("volunteers:update")) grid.volunteers = "read_only";
 
+  if (has("identity:verify_physical")) grid.identity_verification = "granted";
+
   // Team & Governance capabilities
   if (has("chapters:write") || has("org_governance:write")) grid.org_governance = "granted";
   else if (has("chapters:read") || has("org_governance:read")) grid.org_governance = "read_only";
@@ -117,6 +122,7 @@ export function effectivePermissionTags(permissionKeyGroups: string[][]): string
   if (all.has("noticeboard:write")) tags.push("Publish Noticeboard");
   if (all.has("applications:update")) tags.push("Triage Apps");
   if (all.has("hours:update")) tags.push("Approve Hours");
+  if (all.has("identity:verify_physical")) tags.push("Identity Verification");
   if (all.has("team:write") || all.has("members:write")) tags.push("Manage Team");
   if (all.has("inquiries:write") || all.has("inquiries:read")) tags.push("Partner Inquiries");
   if (!all.has("applications:update") && all.has("applications:read")) tags.push("View Apps (Read Only)");

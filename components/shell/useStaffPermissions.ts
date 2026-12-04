@@ -33,6 +33,13 @@ export interface StaffPermissions {
    */
   canVerifyIdentity: boolean;
 
+  /**
+   * In-person (physical) identity verification lookup & approve. Granted to
+   * staff holding identity:verify_physical in the youth-republic module (and
+   * central identity verifiers). Always disabled during view-as impersonation.
+   */
+  canVerifyIdentityPhysical?: boolean;
+
   // Dashboard Access
   canAccessDashboard: boolean;
 
@@ -114,6 +121,15 @@ export function useStaffPermissions(): StaffPermissions {
     claims?.canVerifyIdentity === true &&
     claims.impersonating !== true &&
     claims.writesBlocked !== true;
+  const hasYouthRepublicModule = activeAccess?.module === "youth-republic";
+  const canVerifyIdentityPhysical = Boolean(
+    claims?.impersonating !== true &&
+    claims?.writesBlocked !== true &&
+    (
+      canVerifyIdentity ||
+      (hasYouthRepublicModule && permissions.includes("identity:verify_physical"))
+    ),
+  );
 
   // Chapter scoping derivation
   const scopedChapterIds = useMemo(() => {
@@ -191,6 +207,7 @@ export function useStaffPermissions(): StaffPermissions {
       canApproveHours,
       canViewVolunteers,
       canVerifyIdentity,
+      canVerifyIdentityPhysical,
       canAccessDashboard,
       canViewOrganization,
       canManageTeam,
@@ -214,6 +231,7 @@ export function useStaffPermissions(): StaffPermissions {
       canApproveHours,
       canViewVolunteers,
       canVerifyIdentity,
+      canVerifyIdentityPhysical,
       canAccessDashboard,
       canViewOrganization,
       canManageTeam,

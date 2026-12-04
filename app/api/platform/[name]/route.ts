@@ -816,6 +816,12 @@ export async function POST(
         summary = meta?.hours_submitted ? `Bulk assigned ${meta.hours_submitted} hours` : "Bulk assigned volunteer hours";
       } else if (l.action === "volunteer_verified") {
         summary = "Verified volunteer identity document";
+      } else if (l.action === "volunteer_identity_verified") {
+        const code = meta?.volunteer_code ? ` (${meta.volunteer_code})` : "";
+        summary =
+          meta?.method === "physical"
+            ? `Physically verified volunteer identity${code}`
+            : `Verified volunteer identity${code}`;
       } else if (l.action === "participant_enrolled") {
         summary = "Enrolled volunteer in opportunity drive";
       } else if (l.action === "participation_status_updated") {

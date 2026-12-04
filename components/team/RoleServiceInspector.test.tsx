@@ -15,6 +15,7 @@ describe("RoleServiceInspector", () => {
     triage: "granted",
     hours: "granted",
     volunteers: "restricted",
+    identity_verification: "granted",
     org_governance: "granted",
     members: "restricted",
     roles: "restricted",
@@ -50,7 +51,7 @@ describe("RoleServiceInspector", () => {
     const fullAccessBadge = screen.getByText("Full Access");
     expect(fullAccessBadge).toBeInTheDocument();
     expect(fullAccessBadge).toHaveClass("badge", "badge-pos");
-    expect(screen.getByText("4 Granted · 1 Restricted")).toBeInTheDocument();
+    expect(screen.getByText("5 Granted · 1 Restricted")).toBeInTheDocument();
 
     // Team & Governance should have Limited badge and ratio count
     const limitedBadge = screen.getByText("Limited");
