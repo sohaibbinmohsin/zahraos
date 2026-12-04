@@ -14,36 +14,57 @@ import { ListPageSkeleton } from "@/components/ui/skeletons";
 import { useStaffPermissions } from "@/components/shell/useStaffPermissions";
 import { AccessDeniedGate } from "@/components/shell/AccessDeniedGate";
 
+const PAGE_SIZE = 25;
+
 export default function YouthRepublicVolunteersPage() {
   const organizationId = useSelectedOrg();
   const staffToken = useShellStaffToken();
   const perms = useStaffPermissions();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [offset, setOffset] = useState(0);
 
   // Drawer state
   const [selectedVolunteer, setSelectedVolunteer] = useState<VolunteerDetail | null>(null);
 
-  // The search term is part of the cache key, so re-running a previous
-  // search shows its results instantly.
+  // The search term and offset are part of the cache key, so moving back and
+  // forth between pages or re-running a search shows cached results instantly.
   const {
-    data: volunteers = [],
+    data,
     isLoading: loading,
   } = useSWR(
-    organizationId && staffToken && perms.canViewVolunteers ? ["listVolunteers", organizationId, debouncedSearch] : null,
+    organizationId && staffToken && perms.canViewVolunteers
+      ? ["listVolunteers", organizationId, debouncedSearch, offset]
+      : null,
     async () =>
-      (
-        await listVolunteers(
-          { organizationId: organizationId!, search: debouncedSearch || undefined },
-          staffToken!,
-        )
-      ).volunteers,
+      await listVolunteers(
+        {
+          organizationId: organizationId!,
+          search: debouncedSearch || undefined,
+          limit: PAGE_SIZE,
+          offset,
+        },
+        staffToken!,
+      ),
     { onError: (err) => console.error("Failed to load volunteers", err) },
   );
 
+  const volunteers = data?.volunteers ?? [];
+  const total = data?.total ?? volunteers.length;
+  const rangeStart = total === 0 ? 0 : offset + 1;
+  const rangeEnd = Math.min(offset + volunteers.length, total);
+
+  // Reset to page 1 when switching organizations
+  useEffect(() => {
+    setOffset(0);
+  }, [organizationId]);
+
   // Live search — debounced so we don't fire a request per keystroke.
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    const t = setTimeout(() => {
+      setDebouncedSearch(search);
+      setOffset(0);
+    }, 300);
     return () => clearTimeout(t);
   }, [search]);
 
@@ -164,6 +185,32 @@ export default function YouthRepublicVolunteersPage() {
         {volunteers.length === 0 && !loading && (
           <div className="panel p-8 text-center">
             <p className="text-sm text-[var(--ink-2)]">No volunteers found matching your query.</p>
+          </div>
+        )}
+
+        {total > PAGE_SIZE && (
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-[var(--ink-2)]">
+              Showing {rangeStart}–{rangeEnd} of {total}
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={offset === 0}
+                onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={offset + PAGE_SIZE >= total}
+                onClick={() => setOffset((current) => current + PAGE_SIZE)}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
 

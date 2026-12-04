@@ -381,6 +381,7 @@ export default function YouthRepublicHoursPage() {
         onClose={() => setAdjustingRow(null)}
         onSave={handleSaveAdjustment}
         canApprove={Boolean(adjustingRow && rowApprovable(adjustingRow.id))}
+        staffToken={staffToken}
       />
 
       {/* Bulk-Assign Hours Modal */}

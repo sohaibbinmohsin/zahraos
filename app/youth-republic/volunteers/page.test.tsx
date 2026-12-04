@@ -118,4 +118,45 @@ describe("YouthRepublicVolunteersPage", () => {
     expect(screen.getByText(/Volunteers/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to Dashboard" })).toHaveAttribute("href", "/youth-republic/dashboard");
   });
+
+  it("paginates through volunteers with Next and Previous controls", async () => {
+    const makeVolunteer = (i: number) => ({
+      id: `vol-${i}`,
+      volunteerCode: `YR-2026-${String(i).padStart(5, "0")}`,
+      fullName: `Volunteer ${i}`,
+      email: `v${i}@example.com`,
+      phone: `0300-00000${String(i).padStart(2, "0")}`,
+      city: "Lahore",
+      province: "Punjab",
+      institution: "LUMS",
+      status: "active" as const,
+    });
+    const page1 = Array.from({ length: 25 }, (_, i) => makeVolunteer(i + 1));
+    const page2 = Array.from({ length: 5 }, (_, i) => makeVolunteer(i + 26));
+
+    vi.mocked(youthRepublicFunctions.listVolunteers).mockImplementation(async (payload) => {
+      if ((payload.offset ?? 0) === 25) {
+        return { volunteers: page2, total: 30 };
+      }
+      return { volunteers: page1, total: 30 };
+    });
+
+    const user = userEvent.setup();
+    renderWithSwr(<YouthRepublicVolunteersPage />);
+
+    expect(await screen.findByText("Volunteer 1")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1–25 of 30")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+
+    expect(await screen.findByText("Volunteer 26")).toBeInTheDocument();
+    expect(screen.getByText("Showing 26–30 of 30")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    expect(await screen.findByText("Volunteer 1")).toBeInTheDocument();
+  });
 });

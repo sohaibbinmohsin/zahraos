@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import type { ActivityListRow, VerifyHoursPayload } from "@/lib/youthRepublicFunctions";
+import { getAttachment, type ActivityListRow, type VerifyHoursPayload } from "@/lib/youthRepublicFunctions";
 import { LoadingButton } from "@/components/ui/LoadingButton";
 
 interface AdjustHoursDrawerProps {
@@ -10,6 +10,7 @@ interface AdjustHoursDrawerProps {
   onClose: () => void;
   onSave: (payload: Omit<VerifyHoursPayload, "approvalGrant">) => Promise<void>;
   canApprove?: boolean;
+  staffToken?: string | null;
 }
 
 export function AdjustHoursDrawer({
@@ -18,19 +19,61 @@ export function AdjustHoursDrawer({
   onClose,
   onSave,
   canApprove = true,
+  staffToken = null,
 }: AdjustHoursDrawerProps) {
   const [hoursAssigned, setHoursAssigned] = useState<number>(6.0);
   const [decision, setDecision] = useState<"verified" | "rejected">("verified");
   const [adminNotes, setAdminNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [photoUrls, setPhotoUrls] = useState<Array<{ id: string; url: string }>>([]);
+  const [loadingPhotos, setLoadingPhotos] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (activityRow) {
       setHoursAssigned(activityRow.hoursVerified ?? activityRow.hoursSubmitted ?? 6.0);
       setDecision(activityRow.verificationStatus === "rejected" ? "rejected" : "verified");
       setAdminNotes(activityRow.adminNotes ?? "");
+      setLightboxUrl(null);
     }
   }, [activityRow]);
+
+  useEffect(() => {
+    const ids = activityRow?.photoAttachmentIds ?? [];
+    if (!isOpen || !staffToken || ids.length === 0) {
+      setPhotoUrls([]);
+      setLoadingPhotos(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingPhotos(true);
+    Promise.all(
+      ids.map(async (id) => {
+        try {
+          const { url } = await getAttachment({ attachmentId: id }, staffToken);
+          return { id, url };
+        } catch {
+          return null;
+        }
+      }),
+    ).then((results) => {
+      if (cancelled) return;
+      setPhotoUrls(results.filter((r): r is { id: string; url: string } => r !== null));
+      setLoadingPhotos(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activityRow, staffToken]);
+
+  useEffect(() => {
+    if (!lightboxUrl) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setLightboxUrl(null);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxUrl]);
 
   if (!isOpen || !activityRow) return null;
 
@@ -133,6 +176,44 @@ export function AdjustHoursDrawer({
                 <span className="font-mono text-[var(--ink-2)]">{activityRow.activityDate}</span>
               </div>
             </div>
+
+            {activityRow.note && (
+              <div className="mt-3 pt-3 border-t border-[var(--line-subtle)] text-xs">
+                <span className="text-[var(--ink-3)] block text-[10px] font-semibold mb-1">Volunteer Note</span>
+                <p className="text-[var(--ink-2)] m-0 leading-relaxed">{activityRow.note}</p>
+              </div>
+            )}
+
+            {((activityRow.photoAttachmentIds?.length ?? 0) > 0) && (
+              <div className="mt-3 pt-3 border-t border-[var(--line-subtle)]">
+                <span className="text-[var(--ink-3)] block text-[10px] font-semibold mb-2">
+                  Submitted Shift Photo
+                </span>
+                {loadingPhotos ? (
+                  <div className="w-20 h-20 rounded-xl bg-[var(--surface-sunken)] animate-pulse border border-[var(--line)]" />
+                ) : photoUrls.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {photoUrls.map((photo) => (
+                      <button
+                        key={photo.id}
+                        type="button"
+                        aria-label="View submitted shift photo"
+                        onClick={() => setLightboxUrl(photo.url)}
+                        className="w-20 h-20 rounded-xl overflow-hidden border border-[var(--line)] hover:border-[var(--ink)] p-0 bg-[var(--surface-sunken)] cursor-zoom-in transition-colors"
+                      >
+                        <img
+                          src={photo.url}
+                          alt="Submitted shift photo"
+                          className="w-full h-full object-cover block"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--ink-3)] m-0">Unable to load shift photo.</p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Decision Mode Selection */}
@@ -302,6 +383,36 @@ export function AdjustHoursDrawer({
           )}
         </div>
       </div>
+
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-sm flex items-center justify-center p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Submitted shift photo preview"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            aria-label="Close photo preview"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightboxUrl(null);
+            }}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full border border-white/25 bg-black/60 text-white inline-flex items-center justify-center cursor-pointer hover:bg-white/20"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Submitted shift photo"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-[92vw] max-h-[86vh] w-auto h-auto object-contain rounded-lg shadow-2xl"
+          />
+        </div>
+      )}
     </>
   );
 }

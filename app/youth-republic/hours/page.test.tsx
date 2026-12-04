@@ -246,6 +246,50 @@ describe("YouthRepublicHoursPage", () => {
       expect(screen.queryByRole("button", { name: /Reject Shift/i })).not.toBeInTheDocument();
     });
 
+    it("loads and displays submitted shift photo in AdjustHoursDrawer with lightbox preview", async () => {
+      vi.mocked(youthRepublicFunctions.getAttachment).mockResolvedValue({
+        url: "https://signed.example/shift-photo.jpg",
+      });
+      const user = userEvent.setup();
+
+      renderWithSwr(
+        <AdjustHoursDrawer
+          activityRow={{
+            id: "ah-1",
+            volunteerName: "Sohaib",
+            opportunityName: "Winter Warmth Drive",
+            activityDate: "2026-12-03",
+            hoursSubmitted: 2,
+            hoursVerified: null,
+            verificationStatus: "pending",
+            activityType: "community",
+            role: "Drive Volunteer",
+            note: "Collected donations at gate 2",
+            adminNotes: null,
+            photoAttachmentIds: ["att-photo-1"],
+          }}
+          isOpen={true}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+          canApprove={true}
+          staffToken="staff-jwt"
+        />,
+      );
+
+      expect(screen.getByText("Collected donations at gate 2")).toBeInTheDocument();
+      const img = await screen.findByRole("img", { name: "Submitted shift photo" });
+      expect(img).toHaveAttribute("src", "https://signed.example/shift-photo.jpg");
+      expect(youthRepublicFunctions.getAttachment).toHaveBeenCalledWith(
+        { attachmentId: "att-photo-1" },
+        "staff-jwt",
+      );
+
+      await user.click(screen.getByRole("button", { name: "View submitted shift photo" }));
+      expect(screen.getByRole("dialog", { name: "Submitted shift photo preview" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Close photo preview" }));
+      expect(screen.queryByRole("dialog", { name: "Submitted shift photo preview" })).not.toBeInTheDocument();
+    });
+
     it("renders volunteerCode and filters activity hours by volunteerCode search", async () => {
       vi.mocked(youthRepublicFunctions.listActivityHours).mockResolvedValue({
         activity: [
