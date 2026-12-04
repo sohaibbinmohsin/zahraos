@@ -156,7 +156,10 @@ export default function YouthRepublicVolunteersPage() {
                       </div>
                     </td>
                     <td>
-                      <span className="font-medium text-[var(--ink)]">{v.institution}</span>
+                      <div className="font-medium text-[var(--ink)]">{v.institution}</div>
+                      {v.institutionBranch && (
+                        <div className="text-xs text-[var(--ink-2)] mt-0.5">{v.institutionBranch}</div>
+                      )}
                     </td>
                     <td>
                       <span className="text-[var(--ink-2)]">{v.city}, {v.province}</span>
