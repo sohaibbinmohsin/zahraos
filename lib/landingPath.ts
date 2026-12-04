@@ -17,6 +17,7 @@ export interface LandingAccess {
   canViewHours: boolean;
   canViewVolunteers: boolean;
   canVerifyIdentity: boolean;
+  canVerifyIdentityPhysical?: boolean;
   canViewOrganization: boolean;
   canViewInquiries: boolean;
   canManageTeam: boolean;
@@ -33,7 +34,11 @@ const DESTINATIONS: { href: string; label: string; allow: (access: LandingAccess
   { href: "/youth-republic/applications", label: "Applications", allow: (a) => a.canViewApplications },
   { href: "/youth-republic/hours", label: "Hours", allow: (a) => a.canViewHours },
   { href: "/youth-republic/volunteers", label: "Volunteers", allow: (a) => a.canViewVolunteers },
-  { href: "/youth-republic/identity", label: "Identity verification", allow: (a) => a.canVerifyIdentity },
+  {
+    href: "/youth-republic/identity",
+    label: "Identity Verification",
+    allow: (a) => Boolean(a.canVerifyIdentity || a.canVerifyIdentityPhysical),
+  },
   { href: "/team/organization", label: "Organization", allow: (a) => a.canViewOrganization },
   { href: "/team/organization/inquiries", label: "Partner Inquiries", allow: (a) => a.canViewInquiries },
   { href: "/team/members", label: "Team Members", allow: (a) => a.canManageTeam },

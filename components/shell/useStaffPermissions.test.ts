@@ -559,5 +559,42 @@ describe("useStaffPermissions", () => {
       }),
     );
     expect(renderHook(() => useStaffPermissions()).result.current.canVerifyIdentity).toBe(false);
+    expect(renderHook(() => useStaffPermissions()).result.current.canVerifyIdentityPhysical).toBe(false);
+  });
+
+  it("grants canVerifyIdentityPhysical to leads with youth-republic identity:verify_physical and blocks during impersonation", () => {
+    vi.mocked(appShell.useStaffClaims).mockReturnValue(
+      mockClaims({
+        canVerifyIdentity: false,
+        moduleAccess: [
+          {
+            organizationId: "org-1",
+            module: "youth-republic",
+            permissions: ["identity:verify_physical"],
+          },
+        ],
+      }),
+    );
+    const lead = renderHook(() => useStaffPermissions()).result.current;
+    expect(lead.canVerifyIdentity).toBe(false);
+    expect(lead.canVerifyIdentityPhysical).toBe(true);
+
+    // Stripped by toReadOnlyModuleAccess during impersonation
+    vi.mocked(appShell.useStaffClaims).mockReturnValue(
+      mockClaims({
+        canVerifyIdentity: false,
+        impersonating: true,
+        writesBlocked: true,
+        moduleAccess: toReadOnlyModuleAccess([
+          {
+            organizationId: "org-1",
+            module: "youth-republic",
+            permissions: ["opportunities:read", "identity:verify_physical"],
+          },
+        ]),
+      }),
+    );
+    const viewed = renderHook(() => useStaffPermissions()).result.current;
+    expect(viewed.canVerifyIdentityPhysical).toBe(false);
   });
 });

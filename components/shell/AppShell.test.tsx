@@ -152,7 +152,7 @@ describe("AppShell", () => {
     await waitFor(() => expect(screen.getByText("OP")).toBeInTheDocument());
     expect(screen.getByText("page content")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Organizations" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Identity Verification" })).not.toBeInTheDocument();
   });
 
   it("shows Team & Access links for a platform_owner even with no staff_org_roles row, and lets them pick any organization", async () => {
@@ -222,7 +222,7 @@ describe("AppShell", () => {
     expect(screen.getByRole("link", { name: "Audit Log" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Organization" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Organizations" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Identity Verification" })).not.toBeInTheDocument();
   });
 
   it("shows neither Team & Access nor Organizations for a regular staff member with no org_tier", async () => {
@@ -255,7 +255,7 @@ describe("AppShell", () => {
     expect(screen.queryByRole("link", { name: "Hours" })).not.toBeInTheDocument();
     expect(screen.queryByText("Hours Verification")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Applications" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Identity Verification" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Team Members" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Roles & Permissions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Audit Log" })).not.toBeInTheDocument();
@@ -903,9 +903,9 @@ describe("AppShell", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole("link", { name: "Identity verification" })).toBeInTheDocument(),
+      expect(screen.getByRole("link", { name: "Identity Verification" })).toBeInTheDocument(),
     );
-    expect(screen.getByRole("link", { name: "Identity verification" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Identity Verification" })).toHaveAttribute(
       "href",
       "/youth-republic/identity",
     );
@@ -942,7 +942,47 @@ describe("AppShell", () => {
     );
 
     await waitFor(() => expect(screen.getByText("view as")).toBeInTheDocument());
-    expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Identity Verification" })).not.toBeInTheDocument();
+  });
+
+  it("shows Identity Verification for leads with youth-republic identity:verify_physical permission", async () => {
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(
+      mockSupabase({
+        staffRow: { full_name: "Chapter Lead", platform_owner: false },
+        orgTierRows: [],
+        organizations: [{ id: "org-1", name: "Rizq" }],
+      }) as never,
+    );
+    vi.mocked(fetchStaffToken).mockResolvedValue(
+      encodeFakeToken({
+        actor_type: "staff",
+        staff_id: "s-lead",
+        platform_owner: false,
+        can_verify_identity: false,
+        org_roles: [{ organization_id: "org-1" }],
+        module_access: [
+          {
+            organization_id: "org-1",
+            module: "youth-republic",
+            permissions: ["opportunities:read", "identity:verify_physical"],
+          },
+        ],
+      }),
+    );
+
+    render(
+      <AppShell>
+        <p>lead portal</p>
+      </AppShell>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Identity Verification" })).toBeInTheDocument(),
+    );
+    expect(screen.getByRole("link", { name: "Identity Verification" })).toHaveAttribute(
+      "href",
+      "/youth-republic/identity",
+    );
   });
 
   it("remints staff claims from the refreshed session when the window regains focus", async () => {

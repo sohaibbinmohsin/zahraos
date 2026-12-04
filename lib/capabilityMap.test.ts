@@ -17,7 +17,7 @@ import {
 describe("capabilityMap", () => {
   it("exports MODULE_CAPABILITIES organized by module", () => {
     expect(MODULE_CAPABILITIES["youth-republic"]).toEqual([
-      "drive", "publish", "triage", "hours", "volunteers",
+      "drive", "publish", "triage", "hours", "volunteers", "identity_verification",
     ]);
     expect(MODULE_CAPABILITIES["team-governance"]).toEqual([
       "org_governance", "members", "roles", "audit", "inquiries",
@@ -213,7 +213,7 @@ describe("capabilityMap", () => {
       expect(SERVICE_MODULES[0]).toMatchObject({
         key: "youth-republic",
         title: "Youth Republic",
-        capabilities: ["drive", "publish", "triage", "hours", "volunteers"],
+        capabilities: ["drive", "publish", "triage", "hours", "volunteers", "identity_verification"],
       });
       expect(SERVICE_MODULES[1]).toMatchObject({
         key: "team-governance",
@@ -229,6 +229,7 @@ describe("capabilityMap", () => {
         triage: "granted",
         hours: "granted",
         volunteers: "read_only",
+        identity_verification: "granted",
         org_governance: "granted",
         members: "granted",
         roles: "granted",
@@ -244,10 +245,10 @@ describe("capabilityMap", () => {
       expect(yr).toBeDefined();
       expect(yr.title).toBe("Youth Republic");
       expect(yr.level).toBe("full");
-      expect(yr.grantedCount).toBe(4);
+      expect(yr.grantedCount).toBe(5);
       expect(yr.readOnlyCount).toBe(1);
       expect(yr.restrictedCount).toBe(0);
-      expect(yr.totalCount).toBe(5);
+      expect(yr.totalCount).toBe(6);
 
       const tg = summaries.find((s) => s.moduleKey === "team-governance")!;
       expect(tg).toBeDefined();
@@ -267,16 +268,17 @@ describe("capabilityMap", () => {
         triage: "granted",
         hours: "granted",
         volunteers: "restricted",
+        identity_verification: "granted",
         org_governance: "granted",
       };
 
       const summaries = getRoleModuleSummaries(chapterLeadGrid);
       const yr = summaries.find((s) => s.moduleKey === "youth-republic")!;
       expect(yr.level).toBe("full");
-      expect(yr.grantedCount).toBe(4);
+      expect(yr.grantedCount).toBe(5);
       expect(yr.readOnlyCount).toBe(0);
       expect(yr.restrictedCount).toBe(1);
-      expect(yr.totalCount).toBe(5);
+      expect(yr.totalCount).toBe(6);
 
       const tg = summaries.find((s) => s.moduleKey === "team-governance")!;
       expect(tg.level).toBe("limited");
@@ -308,8 +310,9 @@ describe("capabilityMap", () => {
         expect(summary.level).toBe("restricted");
         expect(summary.grantedCount).toBe(0);
         expect(summary.readOnlyCount).toBe(0);
-        expect(summary.restrictedCount).toBe(5);
-        expect(summary.totalCount).toBe(5);
+        const expectedCount = summary.moduleKey === "youth-republic" ? 6 : 5;
+        expect(summary.restrictedCount).toBe(expectedCount);
+        expect(summary.totalCount).toBe(expectedCount);
       }
     });
 
@@ -327,7 +330,7 @@ describe("capabilityMap", () => {
       expect(yr.level).toBe("read_only");
       expect(yr.grantedCount).toBe(0);
       expect(yr.readOnlyCount).toBe(3);
-      expect(yr.restrictedCount).toBe(2);
+      expect(yr.restrictedCount).toBe(3);
 
       const tg = summaries.find((s) => s.moduleKey === "team-governance")!;
       expect(tg.level).toBe("read_only");
@@ -346,6 +349,7 @@ describe("capabilityMap", () => {
         "hours:update",
         "hours:read",
         "volunteers:read",
+        "identity:verify_physical",
         "chapters:write",
         "chapters:read",
         "members:write",

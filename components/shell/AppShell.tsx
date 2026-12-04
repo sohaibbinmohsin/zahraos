@@ -977,7 +977,8 @@ function AppShellContent({
     perms.canViewApplications ||
     perms.canViewHours ||
     perms.canViewVolunteers ||
-    perms.canVerifyIdentity;
+    perms.canVerifyIdentity ||
+    Boolean(perms.canVerifyIdentityPhysical);
   const showGovernanceNav =
     perms.canManageTeam ||
     perms.canViewOrganization ||
@@ -1352,11 +1353,11 @@ function AppShellContent({
                     </Link>
                   )}
 
-                  {perms.canVerifyIdentity && (
+                  {(perms.canVerifyIdentity || perms.canVerifyIdentityPhysical) && (
                     <Link
                       href="/youth-republic/identity"
                       prefetch={false}
-                      aria-label="Identity verification"
+                      aria-label="Identity Verification"
                       className={`sidebar-nav-item ${pathname?.startsWith("/youth-republic/identity") ? "active" : ""}`}
                       onClick={() => setMobileSidebarOpen(false)}
                     >
@@ -1367,7 +1368,7 @@ function AppShellContent({
                         <path d="M15 12h3" />
                         <path d="M7 16h10" />
                       </svg>
-                      <span className="nav-label">Identity verification</span>
+                      <span className="nav-label">Identity Verification</span>
                     </Link>
                   )}
                 </>
@@ -1566,7 +1567,8 @@ function AppShellContent({
                               perms.canViewApplications ||
                               perms.canViewHours ||
                               perms.canViewVolunteers ||
-                              perms.canVerifyIdentity
+                              perms.canVerifyIdentity ||
+                              perms.canVerifyIdentityPhysical
                             ))
                         ? "Team & Governance"
                         : "Youth Republic"}

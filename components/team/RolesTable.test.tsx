@@ -17,6 +17,7 @@ const roles: TeamRole[] = [
       "applications:read",
       "hours:update",
       "hours:read",
+      "identity:verify_physical",
       "team:write",
     ],
   },
