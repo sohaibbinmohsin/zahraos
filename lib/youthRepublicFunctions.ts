@@ -304,7 +304,9 @@ export interface ActivityListRow {
   hoursSubmitted: number;
   hoursVerified: number | null;
   verificationStatus: string;
+  note?: string | null;
   adminNotes: string | null;
+  photoAttachmentIds?: string[];
 }
 export interface ListActivityHoursPayload {
   organizationId: string;
