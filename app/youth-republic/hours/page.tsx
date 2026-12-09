@@ -33,6 +33,8 @@ const HOURS_STATUS_LABEL: Record<string, string> = {
   rejected: "rejected",
 };
 
+const PAGE_SIZE = 25;
+
 export default function YouthRepublicHoursPage() {
   const organizationId = useSelectedOrg();
   const { showToast } = useToast();
@@ -45,8 +47,10 @@ export default function YouthRepublicHoursPage() {
   // Drawer & Filter states
   const [adjustingRow, setAdjustingRow] = useState<ActivityListRow | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("pending");
   const [selectedDrive, setSelectedDrive] = useState("all");
+  const [offset, setOffset] = useState(0);
   const [showBulkAssign, setShowBulkAssign] = useState(false);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [approval, setApproval] = useState<Record<string, boolean>>({});
@@ -57,30 +61,55 @@ export default function YouthRepublicHoursPage() {
     setSelectedOpportunityId("");
   }, []);
 
+  useEffect(() => {
+    setOffset(0);
+  }, [organizationId]);
+
+  useEffect(() => {
+    if (searchQuery === debouncedSearch) return;
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setOffset(0);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery, debouncedSearch]);
+
   const {
     data: hoursData,
     isLoading: loading,
     mutate: load,
   } = useSWR(
-    organizationId && staffToken && perms.canViewHours ? ["hoursPage", organizationId] : null,
-    async () => {
-      const results = await Promise.allSettled([
-        listActivityHours({ organizationId: organizationId! }, staffToken!),
-        perms.canViewDrives
-          ? listOpportunities({ organizationId: organizationId! }, staffToken!)
-          : Promise.resolve({ opportunities: [] }),
-      ]);
-      const hoursResult = results[0];
-      const opportunitiesResult = results[1];
-      const activity = hoursResult.status === "fulfilled" ? hoursResult.value.activity : [];
-      const opportunities =
-        opportunitiesResult.status === "fulfilled" ? opportunitiesResult.value.opportunities : [];
-      return { activity, opportunities };
-    },
+    organizationId && staffToken && perms.canViewHours
+      ? ["hoursPage", organizationId, selectedDrive, selectedStatus, debouncedSearch, offset]
+      : null,
+    async () =>
+      await listActivityHours(
+        {
+          organizationId: organizationId!,
+          opportunityId: selectedDrive !== "all" ? selectedDrive : undefined,
+          verificationStatus: selectedStatus !== "all" ? selectedStatus : undefined,
+          search: debouncedSearch || undefined,
+          limit: PAGE_SIZE,
+          offset,
+        },
+        staffToken!,
+      ),
     { onError: (err) => console.error("Failed to load activity hours", err) },
   );
+
+  const { data: opportunitiesData } = useSWR(
+    organizationId && staffToken && perms.canViewHours && perms.canViewDrives
+      ? ["hoursOpportunities", organizationId]
+      : null,
+    async () => await listOpportunities({ organizationId: organizationId! }, staffToken!),
+    { shouldRetryOnError: false, revalidateOnFocus: false },
+  );
+
   const activity = hoursData?.activity ?? [];
-  const opportunities = hoursData?.opportunities ?? [];
+  const total = hoursData?.total ?? activity.length;
+  const rangeStart = total === 0 ? 0 : offset + 1;
+  const rangeEnd = Math.min(offset + activity.length, total);
+  const opportunities = opportunitiesData?.opportunities ?? [];
   const activityIds = activity.map((row) => row.id).join(",");
 
   useEffect(() => {
@@ -189,7 +218,17 @@ export default function YouthRepublicHoursPage() {
     );
   }
 
-  const driveNames = [...new Set(activity.map((a) => a.opportunityName).filter(Boolean))].sort();
+  const driveOptions =
+    opportunities.length > 0
+      ? opportunities
+          .map((o) => ({ value: o.id, label: o.name }))
+          .sort((a, b) => a.label.localeCompare(b.label))
+      : [...new Set(activity.map((a) => a.opportunityName).filter(Boolean))]
+          .sort()
+          .map((nm) => ({ value: nm, label: nm }));
+
+  const selectedDriveName =
+    opportunities.find((o) => o.id === selectedDrive)?.name ?? selectedDrive;
 
   const filtered = activity.filter((a) => {
     const q = searchQuery.toLowerCase().trim();
@@ -203,7 +242,7 @@ export default function YouthRepublicHoursPage() {
       selectedStatus === "all" ||
       a.verificationStatus === selectedStatus ||
       (selectedStatus === "pending" && PENDING_HOURS_STATUSES.includes(a.verificationStatus));
-    const matchesDrive = selectedDrive === "all" || a.opportunityName === selectedDrive;
+    const matchesDrive = selectedDrive === "all" || a.opportunityName === selectedDriveName;
     return matchesSearch && matchesStatus && matchesDrive;
   });
 
@@ -234,16 +273,22 @@ export default function YouthRepublicHoursPage() {
           <Select
             aria-label="Filter by drive"
             value={selectedDrive}
-            onChange={setSelectedDrive}
+            onChange={(next) => {
+              setSelectedDrive(next);
+              setOffset(0);
+            }}
             options={[
               { value: "all", label: "All Drives" },
-              ...driveNames.map((nm) => ({ value: nm, label: nm })),
+              ...driveOptions,
             ]}
           />
           <Select
             aria-label="Filter by status"
             value={selectedStatus}
-            onChange={setSelectedStatus}
+            onChange={(next) => {
+              setSelectedStatus(next);
+              setOffset(0);
+            }}
             options={[
               { value: "all", label: "All Verification Statuses" },
               { value: "pending", label: "Pending Review" },
@@ -371,6 +416,32 @@ export default function YouthRepublicHoursPage() {
       {filtered.length === 0 && !loading && (
         <div className="panel p-8 text-center">
           <p className="text-sm text-[var(--ink-2)]">No shift logs found matching the filter criteria.</p>
+        </div>
+      )}
+
+      {total > PAGE_SIZE && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-[var(--ink-2)]">
+            Showing {rangeStart}–{rangeEnd} of {total}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={offset === 0}
+              onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={offset + PAGE_SIZE >= total}
+              onClick={() => setOffset((current) => current + PAGE_SIZE)}
+            >
+              Next
+            </button>
+          </div>
         </div>
       )}
 

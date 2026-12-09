@@ -290,6 +290,7 @@ export interface ListApplicationsPayload {
   organizationId: string;
   opportunityId?: string;
   status?: string;
+  search?: string;
   limit?: number;
   offset?: number;
 }
@@ -320,6 +321,9 @@ export interface ListActivityHoursPayload {
   organizationId: string;
   activityType?: string;
   participationStatus?: string;
+  verificationStatus?: string;
+  opportunityId?: string;
+  search?: string;
   limit?: number;
   offset?: number;
 }
