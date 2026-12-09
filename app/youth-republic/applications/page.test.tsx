@@ -617,4 +617,63 @@ describe("YouthRepublicApplicationsPage", () => {
       expect(screen.getByRole("dialog", { name: "Filter applications" })).toHaveClass("drawer", "open");
     });
   });
+
+  it("paginates through applications with Next and Previous controls and resets offset on filter change", async () => {
+    vi.mocked(youthRepublicFunctions.listApplications).mockImplementation(async (payload) => {
+      const offset = payload.offset ?? 0;
+      if (offset === 0) {
+        return {
+          applications: Array.from({ length: 25 }, (_, i) =>
+            application({
+              id: `app-${i + 1}`,
+              volunteerId: `vol-${i + 1}`,
+              opportunityId: "opp-1",
+              opportunityName: "Beach Cleanup",
+              applicantName: `Candidate ${i + 1}`,
+            }),
+          ),
+          total: 30,
+        };
+      }
+      return {
+        applications: Array.from({ length: 5 }, (_, i) =>
+          application({
+            id: `app-${26 + i}`,
+            volunteerId: `vol-${26 + i}`,
+            opportunityId: "opp-1",
+            opportunityName: "Beach Cleanup",
+            applicantName: `Candidate ${26 + i}`,
+          }),
+        ),
+        total: 30,
+      };
+    });
+
+    const user = userEvent.setup();
+    renderWithSwr(<YouthRepublicApplicationsPage />);
+
+    expect(await screen.findByText("Candidate 1")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1–25 of 30")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+
+    expect(await screen.findByText("Candidate 26")).toBeInTheDocument();
+    expect(screen.getByText("Showing 26–30 of 30")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled();
+
+    // Changing status filter resets back to page 1 (offset 0)
+    await user.click(screen.getByRole("combobox", { name: "Filter by status" }));
+    await user.click(screen.getByRole("option", { name: "Selected" }));
+
+    await waitFor(() => {
+      expect(youthRepublicFunctions.listApplications).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 0, limit: 25, status: "selected" }),
+        "staff-jwt",
+      );
+    });
+  });
 });
+

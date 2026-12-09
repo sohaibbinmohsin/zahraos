@@ -1,9 +1,10 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   listApplications,
+  listOpportunities,
   decideApplication,
   getOpportunityDetail,
   type ApplicationListRow,
@@ -109,17 +110,26 @@ function ApplicationsContent() {
   // Search & Filter — opens on the triage queue (Pending Review) by default.
   // The drive filter is seeded from a ?opportunityId= deep link when present.
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("pending_review");
   const [driveFilter, setDriveFilter] = useState(opportunityIdParam ?? "all");
+  const [offset, setOffset] = useState(0);
   const [answerFilters, setAnswerFilters] = useState<ChoiceFilterSelection>({});
   const [answerFilterOpen, setAnswerFilterOpen] = useState(false);
   const perms = useStaffPermissions();
   const driveSelected = driveFilter !== "all";
+  const PAGE_SIZE = 25;
 
   function changeDrive(next: string) {
     setDriveFilter(next);
     setAnswerFilters({});
+    setOffset(0);
     if (next === "all") setAnswerFilterOpen(false);
+  }
+
+  function changeStatus(next: string) {
+    setStatusFilter(next);
+    setOffset(0);
   }
 
   function setFieldFilter(fieldId: string, values: string[]) {
@@ -131,15 +141,39 @@ function ApplicationsContent() {
     });
   }
 
-  // Cached per org; the drive/status filters are applied client-side so
-  // switching them never refetches.
+  useEffect(() => {
+    setOffset(0);
+  }, [organizationId]);
+
+  useEffect(() => {
+    if (searchQuery === debouncedSearch) return;
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setOffset(0);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery, debouncedSearch]);
+
   const {
-    data: applications = [],
+    data: applicationsData,
     isLoading: loading,
     mutate: load,
   } = useSWR(
-    organizationId && staffToken && perms.canViewApplications ? ["listApplications", organizationId] : null,
-    async () => (await listApplications({ organizationId: organizationId! }, staffToken!)).applications,
+    organizationId && staffToken && perms.canViewApplications
+      ? ["listApplications", organizationId, driveFilter, statusFilter, debouncedSearch, offset]
+      : null,
+    async () =>
+      await listApplications(
+        {
+          organizationId: organizationId!,
+          opportunityId: driveFilter !== "all" ? driveFilter : undefined,
+          status: statusFilter !== "all" ? statusFilter : undefined,
+          search: debouncedSearch || undefined,
+          limit: PAGE_SIZE,
+          offset,
+        },
+        staffToken!,
+      ),
     {
       shouldRetryOnError: false,
       revalidateOnFocus: false,
@@ -149,6 +183,18 @@ function ApplicationsContent() {
           "error",
         ),
     },
+  );
+  const applications = applicationsData?.applications ?? [];
+  const total = applicationsData?.total ?? applications.length;
+  const rangeStart = total === 0 ? 0 : offset + 1;
+  const rangeEnd = Math.min(offset + applications.length, total);
+
+  const { data: opportunitiesData } = useSWR(
+    organizationId && staffToken && perms.canViewDrives
+      ? ["applicationsOpportunities", organizationId]
+      : null,
+    async () => await listOpportunities({ organizationId: organizationId! }, staffToken!),
+    { shouldRetryOnError: false, revalidateOnFocus: false },
   );
 
   // The selected drive's form, so the answer filter lists that drive's
@@ -212,12 +258,20 @@ function ApplicationsContent() {
     return <ListPageSkeleton columns={5} rows={8} filterBar={false} toolbarItems={3} />;
   }
 
-  // Distinct drives present in the loaded applications, for the filter select.
-  const driveOptions = [...new Map(
-    applications
-      .filter((a) => a.opportunityId)
-      .map((a) => [a.opportunityId, a.opportunityName || "Untitled drive"] as [string, string]),
-  ).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  // Distinct drives for the filter select, preferring all org drives so
+  // drives outside the current 25-row page remain selectable.
+  const loadedOpportunities = opportunitiesData?.opportunities ?? [];
+  const driveOptions = (
+    loadedOpportunities.length > 0
+      ? loadedOpportunities.map((o) => [o.id, o.name || "Untitled drive"] as [string, string])
+      : [
+          ...new Map(
+            applications
+              .filter((a) => a.opportunityId)
+              .map((a) => [a.opportunityId, a.opportunityName || "Untitled drive"] as [string, string]),
+          ).entries(),
+        ]
+  ).sort((a, b) => a[1].localeCompare(b[1]));
 
   const choiceFields = filterableChoiceFields(driveDetail?.applicationForm?.fields);
   const choiceFilters = activeChoiceFilters(choiceFields, answerFilters);
@@ -291,7 +345,7 @@ function ApplicationsContent() {
           <Select
             aria-label="Filter by status"
             value={statusFilter}
-            onChange={setStatusFilter}
+            onChange={changeStatus}
             options={[
               { value: "all", label: "All Application Statuses" },
               { value: "pending_review", label: "Pending Review" },
@@ -448,6 +502,32 @@ function ApplicationsContent() {
       {filtered.length === 0 && !loading && (
         <div className="panel p-8 text-center">
           <p className="text-sm text-[var(--ink-2)]">No applications matching the selected criteria.</p>
+        </div>
+      )}
+
+      {total > PAGE_SIZE && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-[var(--ink-2)]">
+            Showing {rangeStart}–{rangeEnd} of {total}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={offset === 0}
+              onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={offset + PAGE_SIZE >= total}
+              onClick={() => setOffset((current) => current + PAGE_SIZE)}
+            >
+              Next
+            </button>
+          </div>
         </div>
       )}
 

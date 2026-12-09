@@ -335,5 +335,70 @@ describe("YouthRepublicHoursPage", () => {
       expect(screen.getByText("YR-2026-000053")).toBeInTheDocument();
       expect(screen.queryByText("YR-2026-000099")).not.toBeInTheDocument();
     });
+
+    it("paginates through activity hours with Next and Previous controls and resets offset on filter change", async () => {
+      vi.mocked(youthRepublicFunctions.listActivityHours).mockImplementation(async (payload) => {
+        const offset = payload.offset ?? 0;
+        if (offset === 0) {
+          return {
+            activity: Array.from({ length: 25 }, (_, i) => ({
+              id: `ah-${i + 1}`,
+              volunteerName: `Volunteer ${i + 1}`,
+              opportunityName: "Beach Cleanup",
+              activityType: "environment",
+              role: "General Volunteer",
+              activityDate: "2026-02-01",
+              hoursSubmitted: 2,
+              hoursVerified: null,
+              verificationStatus: "pending",
+              adminNotes: null,
+            })),
+            total: 30,
+          };
+        }
+        return {
+          activity: Array.from({ length: 5 }, (_, i) => ({
+            id: `ah-${26 + i}`,
+            volunteerName: `Volunteer ${26 + i}`,
+            opportunityName: "Beach Cleanup",
+            activityType: "environment",
+            role: "General Volunteer",
+            activityDate: "2026-02-01",
+            hoursSubmitted: 2,
+            hoursVerified: null,
+            verificationStatus: "pending",
+            adminNotes: null,
+          })),
+          total: 30,
+        };
+      });
+
+      const user = userEvent.setup();
+      renderWithSwr(<YouthRepublicHoursPage />);
+
+      expect(await screen.findByText("Volunteer 1")).toBeInTheDocument();
+      expect(screen.getByText("Showing 1–25 of 30")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+
+      await user.click(screen.getByRole("button", { name: "Next" }));
+
+      expect(await screen.findByText("Volunteer 26")).toBeInTheDocument();
+      expect(screen.getByText("Showing 26–30 of 30")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled();
+
+      // Changing status filter resets back to page 1 (offset 0)
+      await user.click(screen.getByRole("combobox", { name: "Filter by status" }));
+      await user.click(screen.getByRole("option", { name: "Verified & Accredited" }));
+
+      await waitFor(() => {
+        expect(youthRepublicFunctions.listActivityHours).toHaveBeenLastCalledWith(
+          expect.objectContaining({ offset: 0, limit: 25, verificationStatus: "verified" }),
+          "staff-jwt",
+        );
+      });
+    });
   });
 });
+
