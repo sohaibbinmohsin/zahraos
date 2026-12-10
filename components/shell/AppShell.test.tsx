@@ -297,7 +297,7 @@ describe("AppShell", () => {
       supabaseClient.__emitAuthStateChange("SIGNED_IN", { access_token: "fresh-token" });
     });
 
-    await waitFor(() => expect(screen.getByText("LL")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("LP")).toBeInTheDocument());
     expect(screen.getByRole("link", { name: "Team Members" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Roles & Permissions" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Audit Log" })).toBeInTheDocument();
@@ -366,6 +366,27 @@ describe("AppShell", () => {
 
     expect(screen.getByText("sohaib@youthrepublic.org")).toBeInTheDocument();
     expect(screen.queryByText(/ID: s1-abc/i)).not.toBeInTheDocument();
+  });
+
+  it("uses first letter of first and last word for 3+ word names in the header circle", async () => {
+    vi.mocked(getBrowserSupabaseClient).mockReturnValue(
+      mockSupabase({
+        staffRow: { full_name: "Sohaib Bin Mohsin", platform_owner: true },
+        orgTierRows: [],
+        organizations: [],
+      }) as never,
+    );
+    vi.mocked(fetchStaffToken).mockResolvedValue(
+      encodeFakeToken({ actor_type: "staff", staff_id: "s1", platform_owner: true, org_roles: [], module_access: [] }),
+    );
+
+    render(
+      <AppShell>
+        <p>page content</p>
+      </AppShell>,
+    );
+
+    await waitFor(() => expect(screen.getByText("SM")).toBeInTheDocument());
   });
 
   it("displays highest access role in the user pill and all roles in the dropdown card in Title Case", async () => {
@@ -769,7 +790,7 @@ describe("AppShell", () => {
       </AppShell>,
     );
 
-    await waitFor(() => expect(screen.getByText("HA")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("HI")).toBeInTheDocument());
     const groups = [...document.querySelectorAll(".sidebar-nav .nav-group-label")];
     expect(groups.map((el) => el.textContent)).toEqual(["Youth Republic", "Team & Governance"]);
     expect(groups[0]).not.toHaveClass("nav-group-follow");
