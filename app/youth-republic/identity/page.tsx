@@ -317,7 +317,11 @@ export default function IdentityVerificationPage() {
                     <td>
                       <div>{identityDocumentTypeLabel(volunteer.idDocType)}</div>
                       <div className="text-xs text-[var(--ink-2)] mt-0.5">
-                        {volunteer.idDocAttachmentId ? "On file" : "Awaiting document"}
+                        {volunteer.idDocAttachmentId
+                          ? "On file"
+                          : volunteer.physicalVerificationRequested
+                          ? "In-person requested"
+                          : "Awaiting document"}
                       </div>
                     </td>
                     <td>{volunteer.city}</td>
@@ -522,7 +526,9 @@ export default function IdentityVerificationPage() {
                 </div>
               ) : (
                 <p className="text-sm text-[var(--ink-2)]">
-                  No identity document is on file. They stay in this queue until they upload one.
+                  {review.physicalVerificationRequested
+                    ? "This volunteer opted for in-person verification instead of uploading a document. Use the Physical Verification tab to approve after inspecting their original ID."
+                    : "No identity document is on file. They stay in this queue until they upload one."}
                 </p>
               )}
             </div>

@@ -441,6 +441,7 @@ export interface VerificationLookupVolunteer {
   city: string;
   institution: string;
   status: VolunteerIdentityStatus;
+  physicalVerificationRequested?: boolean;
 }
 export interface LookupVolunteerForVerificationPayload {
   organizationId?: string;
@@ -471,6 +472,7 @@ export interface PendingVolunteer {
   institution: string;
   submittedAt: string;
   idDocAttachmentId: string | null;
+  physicalVerificationRequested?: boolean;
 }
 export interface ListPendingVolunteersPayload {
   limit?: number;

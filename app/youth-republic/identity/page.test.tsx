@@ -325,6 +325,7 @@ describe("IdentityVerificationPage", () => {
         city: "Lahore",
         institution: "LUMS",
         status: "pending_verification",
+        physicalVerificationRequested: true,
       },
     });
     vi.mocked(youthRepublicFunctions.verifyVolunteer).mockResolvedValue({
@@ -352,6 +353,7 @@ describe("IdentityVerificationPage", () => {
     );
     expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
     expect(screen.getByText(DOCUMENT_NUMBER)).toBeInTheDocument();
+    expect(screen.getByText("In-person requested")).toBeInTheDocument();
     expect(screen.getByText("Pending verification")).toBeInTheDocument();
 
     const approveBtn = screen.getByRole("button", { name: "Approve verification" });
@@ -409,5 +411,20 @@ describe("IdentityVerificationPage", () => {
     );
     await user.click(screen.getByRole("tab", { name: "Physical Verification" }));
     expect(screen.getByLabelText("Volunteer ID or email")).toBeInTheDocument();
+  });
+
+  it("shows In-person requested in the queue when a pending volunteer opted into physical verification", async () => {
+    vi.mocked(youthRepublicFunctions.listPendingVolunteers).mockResolvedValue({
+      volunteers: [
+        {
+          ...volunteer,
+          idDocAttachmentId: null,
+          physicalVerificationRequested: true,
+        },
+      ],
+      total: 1,
+    });
+    renderWithSwr(<IdentityVerificationPage />);
+    expect(await screen.findByText("In-person requested")).toBeInTheDocument();
   });
 });

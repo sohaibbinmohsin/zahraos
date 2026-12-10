@@ -146,7 +146,12 @@ export function PhysicalVerificationPanel({
               <h2 className="text-lg font-semibold text-[var(--ink)]">{match.fullName}</h2>
               <p className="font-mono text-xs text-[var(--ink-2)] mt-0.5">{match.volunteerCode}</p>
             </div>
-            <span className={`badge ${badge.className}`}>{badge.label}</span>
+            <div className="flex items-center gap-2 flex-wrap">
+              {match.physicalVerificationRequested && match.status !== "active" && (
+                <span className="badge badge-pend">In-person requested</span>
+              )}
+              <span className={`badge ${badge.className}`}>{badge.label}</span>
+            </div>
           </div>
 
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
