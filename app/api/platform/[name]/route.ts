@@ -278,6 +278,35 @@ export async function POST(
       about: c.about ?? null,
     }));
 
+    const yrUrl = process.env.YOUTH_REPUBLIC_SUPABASE_URL || "https://kbotpktgojpvkotigrjh.supabase.co";
+    const yrKey = process.env.YOUTH_REPUBLIC_SERVICE_ROLE_KEY;
+    if (yrKey && (data ?? []).length > 0) {
+      try {
+        await fetch(`${yrUrl}/rest/v1/chapters`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: yrKey,
+            Authorization: `Bearer ${yrKey}`,
+            Prefer: "resolution=merge-duplicates",
+          },
+          body: JSON.stringify(
+            (data ?? []).map((c: any) => ({
+              id: c.id,
+              organization_id: organizationId,
+              name: c.name,
+              city: c.city ?? null,
+              status: c.status,
+              logo_url: c.logo_url ?? null,
+              about: c.about ?? null,
+            })),
+          ),
+        });
+      } catch (syncErr) {
+        console.error("Failed to sync listed chapters to Youth Republic:", syncErr);
+      }
+    }
+
     return NextResponse.json({ chapters });
   }
 
