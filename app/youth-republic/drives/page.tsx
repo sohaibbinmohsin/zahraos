@@ -9,6 +9,7 @@ import {
   type OpportunitySummary,
   type OpportunityDetail,
 } from "@/lib/youthRepublicFunctions";
+import { listChapters } from "@/lib/platformFunctions";
 import useSWR from "swr";
 import { useSelectedOrg, useShellAccessToken, useShellStaffToken } from "@/components/shell/AppShell";
 import { CreateOpportunityForm } from "@/components/youth-republic/CreateOpportunityForm";
@@ -179,6 +180,9 @@ export default function YouthRepublicDrivesPage() {
   } = useSWR(
     organizationId && staffToken && perms.canViewDrives ? ["listOpportunities", organizationId] : null,
     async () => {
+      if (accessToken) {
+        void listChapters({ organizationId: organizationId! }, accessToken).catch(() => {});
+      }
       const result = await listOpportunities({ organizationId: organizationId! }, staffToken!);
       return result.opportunities.filter((o) => o.computedStatus !== "deleted");
     },
