@@ -130,14 +130,14 @@ describe("YouthRepublicModuleLayout", () => {
     expect(listActivityHours).not.toHaveBeenCalled();
   });
 
-  it("hides the identity verification tab without can_verify_identity", async () => {
+  it("hides the identity verification tab without can_verify_identity or physical permission", async () => {
     render(
       <YouthRepublicModuleFrame>
         <p>screen content</p>
       </YouthRepublicModuleFrame>,
     );
     await waitFor(() => {
-      expect(screen.queryByRole("link", { name: "Identity verification" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Identity Verification" })).not.toBeInTheDocument();
     });
   });
 
@@ -149,7 +149,26 @@ describe("YouthRepublicModuleLayout", () => {
       </YouthRepublicModuleFrame>,
     );
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Identity verification" })).toHaveAttribute(
+      expect(screen.getByRole("link", { name: "Identity Verification" })).toHaveAttribute(
+        "href",
+        "/youth-republic/identity",
+      );
+    });
+  });
+
+  it("shows the identity verification tab with canVerifyIdentityPhysical", async () => {
+    vi.mocked(useStaffPermissions).mockReturnValue({
+      ...allPerms,
+      canVerifyIdentity: false,
+      canVerifyIdentityPhysical: true,
+    });
+    render(
+      <YouthRepublicModuleFrame>
+        <p>screen content</p>
+      </YouthRepublicModuleFrame>,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Identity Verification" })).toHaveAttribute(
         "href",
         "/youth-republic/identity",
       );

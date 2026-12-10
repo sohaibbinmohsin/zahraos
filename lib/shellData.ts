@@ -201,16 +201,28 @@ function landingAccessForOrg(shell: ShellData, orgId: string): LandingAccess {
   const canViewVolunteers = has("volunteers:read");
   const canManageTeam = isAdmin || permissions.includes("team:write");
 
+  const canVerifyIdentity =
+    shell.claims.canVerifyIdentity === true &&
+    shell.claims.impersonating !== true &&
+    shell.claims.writesBlocked !== true;
+  const hasYouthRepublicModule = access?.module === "youth-republic";
+  const canVerifyIdentityPhysical = Boolean(
+    shell.claims.impersonating !== true &&
+    shell.claims.writesBlocked !== true &&
+    (
+      canVerifyIdentity ||
+      (hasYouthRepublicModule && permissions.includes("identity:verify_physical"))
+    ),
+  );
+
   return {
     canAccessDashboard: canViewDrives || canViewApplications || canViewHours || canViewVolunteers,
     canViewDrives,
     canViewApplications,
     canViewHours,
     canViewVolunteers,
-    canVerifyIdentity:
-      shell.claims.canVerifyIdentity === true &&
-      shell.claims.impersonating !== true &&
-      shell.claims.writesBlocked !== true,
+    canVerifyIdentity,
+    canVerifyIdentityPhysical,
     canViewOrganization: isAdmin || canManageTeam || has("chapters:read") || has("chapters:write"),
     canViewInquiries: hasOrgWide("inquiries:read") || hasOrgWide("inquiries:write"),
     canManageTeam,

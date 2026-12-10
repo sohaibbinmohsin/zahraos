@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
-import { useShellStaffToken } from "@/components/shell/AppShell";
+import { useSelectedOrg, useShellStaffToken } from "@/components/shell/AppShell";
 import { AccessDeniedGate } from "@/components/shell/AccessDeniedGate";
 import { useStaffPermissions } from "@/components/shell/useStaffPermissions";
 import { useToast } from "@/components/shell/ToastContext";
 import { Modal } from "@/components/ui/Modal";
 import { ListPageSkeleton } from "@/components/ui/skeletons";
 import { IdentityDocumentPreview } from "@/components/youth-republic/IdentityDocumentPreview";
+import { PhysicalVerificationPanel } from "@/components/youth-republic/PhysicalVerificationPanel";
 import {
   getAttachment,
   listPendingVolunteers,
@@ -40,8 +41,10 @@ function formatSubmitted(iso: string): string {
 
 export default function IdentityVerificationPage() {
   const staffToken = useShellStaffToken();
+  const organizationId = useSelectedOrg();
   const perms = useStaffPermissions();
   const { showToast } = useToast();
+  const [activeTab, setActiveTab] = useState<"queue" | "physical">("queue");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [offset, setOffset] = useState(0);
@@ -65,7 +68,13 @@ export default function IdentityVerificationPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const canReview = Boolean(perms.canVerifyIdentity && staffToken);
+  const canQueue = Boolean(perms.canVerifyIdentity);
+  const canPhysical = Boolean(perms.canVerifyIdentityPhysical || perms.canVerifyIdentity);
+  const canAccess = Boolean(canQueue || canPhysical);
+  const showPhysicalOnly = !canQueue && canPhysical;
+  const effectiveTab = showPhysicalOnly ? "physical" : activeTab;
+
+  const canReview = Boolean(canQueue && staffToken);
   const {
     data,
     isLoading,
@@ -204,13 +213,13 @@ export default function IdentityVerificationPage() {
     void submit("reject", audited.reason);
   }
 
-  if (perms.canVerifyIdentity && !staffToken) {
+  if (canAccess && !staffToken) {
     return <ListPageSkeleton columns={6} rows={8} filterBar={false} toolbarItems={1} />;
   }
 
-  if (isLoading && volunteers.length === 0 && canReview) {
+  if (effectiveTab === "queue" && isLoading && volunteers.length === 0 && canReview) {
     return (
-      <AccessDeniedGate allowed={perms.canVerifyIdentity} sectionName="Identity verification">
+      <AccessDeniedGate allowed={canAccess} sectionName="Identity Verification">
         <ListPageSkeleton columns={6} rows={8} filterBar={false} toolbarItems={1} />
       </AccessDeniedGate>
     );
@@ -220,37 +229,70 @@ export default function IdentityVerificationPage() {
   const rangeEnd = Math.min(offset + volunteers.length, total);
 
   return (
-    <AccessDeniedGate allowed={Boolean(perms.canVerifyIdentity)} sectionName="Identity verification">
+    <AccessDeniedGate allowed={canAccess} sectionName="Identity Verification">
       <div className="space-y-6">
         <div className="page-header">
           <div>
-            <h1 className="page-title">Identity verification</h1>
+            <h1 className="page-title">Identity Verification</h1>
             <p className="text-sm text-[var(--ink-2)] mt-1 max-w-2xl">
-              Volunteers waiting for identity verification. Approving marks them active. Rejecting
-              marks them rejected, shows them the reason, and they return to this queue after
-              uploading a new document.
+              {effectiveTab === "physical"
+                ? "Look up a volunteer by their exact Volunteer ID or email to complete in-person verification."
+                : "Volunteers waiting for identity verification. Approving marks them active. Rejecting marks them rejected, shows them the reason, and they return to this queue after uploading a new document."}
             </p>
           </div>
-          <div className="page-toolbar">
-            <label htmlFor="identitySearch" className="sr-only">
-              Search
-            </label>
-            <input
-              id="identitySearch"
-              type="search"
-              className="search-input"
-              placeholder="Search by name or volunteer code"
-              autoComplete="off"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setOffset(0);
-              }}
-            />
-          </div>
+          {effectiveTab === "queue" && (
+            <div className="page-toolbar">
+              <label htmlFor="identitySearch" className="sr-only">
+                Search
+              </label>
+              <input
+                id="identitySearch"
+                type="search"
+                className="search-input"
+                placeholder="Search by name or volunteer code"
+                autoComplete="off"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setOffset(0);
+                }}
+              />
+            </div>
+          )}
         </div>
 
-        <div className="table-card">
+        {canQueue && canPhysical && (
+          <div className="flex gap-2 border-b border-[var(--line)] pb-3" role="tablist" aria-label="Verification mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveTab === "queue"}
+              className={`btn btn-sm ${effectiveTab === "queue" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setActiveTab("queue")}
+            >
+              Document Queue
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveTab === "physical"}
+              className={`btn btn-sm ${effectiveTab === "physical" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setActiveTab("physical")}
+            >
+              Physical Verification
+            </button>
+          </div>
+        )}
+
+        {effectiveTab === "physical" && staffToken ? (
+          <PhysicalVerificationPanel
+            staffToken={staffToken}
+            organizationId={organizationId}
+            onVerified={canQueue ? () => void mutate() : undefined}
+          />
+        ) : (
+          <>
+            <div className="table-card">
           <div className="table-responsive-wrapper">
             <table className="data-table">
               <thead>
@@ -275,7 +317,11 @@ export default function IdentityVerificationPage() {
                     <td>
                       <div>{identityDocumentTypeLabel(volunteer.idDocType)}</div>
                       <div className="text-xs text-[var(--ink-2)] mt-0.5">
-                        {volunteer.idDocAttachmentId ? "On file" : "Awaiting document"}
+                        {volunteer.idDocAttachmentId
+                          ? "On file"
+                          : volunteer.physicalVerificationRequested
+                          ? "In-person requested"
+                          : "Awaiting document"}
                       </div>
                     </td>
                     <td>{volunteer.city}</td>
@@ -485,12 +531,16 @@ export default function IdentityVerificationPage() {
                 </div>
               ) : (
                 <p className="text-sm text-[var(--ink-2)]">
-                  No identity document is on file. They stay in this queue until they upload one.
+                  {review.physicalVerificationRequested
+                    ? "This volunteer opted for in-person verification instead of uploading a document. Use the Physical Verification tab to approve after inspecting their original ID."
+                    : "No identity document is on file. They stay in this queue until they upload one."}
                 </p>
               )}
             </div>
           )}
         </Modal>
+          </>
+        )}
       </div>
     </AccessDeniedGate>
   );

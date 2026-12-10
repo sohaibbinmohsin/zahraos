@@ -15,7 +15,7 @@ vi.mock("@/components/shell/useStaffPermissions", () => ({
 }));
 vi.mock("@/components/shell/AppShell", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/shell/AppShell")>();
-  return { ...actual, useShellStaffToken: vi.fn() };
+  return { ...actual, useShellStaffToken: vi.fn(), useSelectedOrg: vi.fn() };
 });
 
 const SIGNED = "https://files.example/volunteer/vol-1/att-1.jpg?X-Amz-Signature=super-secret";
@@ -66,6 +66,7 @@ function jpegResponse() {
 describe("IdentityVerificationPage", () => {
   beforeEach(() => {
     vi.mocked(shell.useShellStaffToken).mockReturnValue("staff-jwt");
+    vi.mocked(shell.useSelectedOrg).mockReturnValue("org-1");
     vi.mocked(useStaffPermissions).mockReturnValue(allPerms);
     vi.mocked(youthRepublicFunctions.listPendingVolunteers).mockResolvedValue({
       volunteers: [volunteer],
@@ -73,6 +74,7 @@ describe("IdentityVerificationPage", () => {
     });
     vi.mocked(youthRepublicFunctions.getAttachment).mockResolvedValue({ url: SIGNED });
     vi.mocked(youthRepublicFunctions.verifyVolunteer).mockReset();
+    vi.mocked(youthRepublicFunctions.lookupVolunteerForVerification).mockReset();
     Object.defineProperty(URL, "createObjectURL", {
       configurable: true,
       writable: true,
@@ -289,16 +291,140 @@ describe("IdentityVerificationPage", () => {
     });
   });
 
-  it("hides the queue from staff without can_verify_identity", () => {
-    vi.mocked(useStaffPermissions).mockReturnValue({ ...allPerms, canVerifyIdentity: false });
+  it("hides the queue from staff without can_verify_identity or physical permission", () => {
+    vi.mocked(useStaffPermissions).mockReturnValue({
+      ...allPerms,
+      canVerifyIdentity: false,
+      canVerifyIdentityPhysical: false,
+    });
     renderWithSwr(<IdentityVerificationPage />);
 
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Access Denied/i })).toBeInTheDocument();
-    expect(screen.getByText(/Identity verification/i)).toBeInTheDocument();
+    expect(screen.getByText(/Identity Verification/i)).toBeInTheDocument();
     expect(screen.queryByText("Aisha Khan")).not.toBeInTheDocument();
     expect(youthRepublicFunctions.listPendingVolunteers).not.toHaveBeenCalled();
     expect(youthRepublicFunctions.getAttachment).not.toHaveBeenCalled();
     expect(youthRepublicFunctions.verifyVolunteer).not.toHaveBeenCalled();
+  });
+
+  it("shows only exact lookup and physical approval for leads with canVerifyIdentityPhysical", async () => {
+    vi.mocked(useStaffPermissions).mockReturnValue({
+      ...allPerms,
+      canVerifyIdentity: false,
+      canVerifyIdentityPhysical: true,
+    });
+    vi.mocked(youthRepublicFunctions.lookupVolunteerForVerification).mockResolvedValue({
+      volunteer: {
+        id: "vol-1",
+        volunteerCode: "YR-2026-000001",
+        fullName: "Aisha Khan",
+        dob: "2001-05-01",
+        idDocType: "cnic",
+        idDocNumber: DOCUMENT_NUMBER,
+        city: "Lahore",
+        institution: "LUMS",
+        status: "pending_verification",
+        physicalVerificationRequested: true,
+      },
+    });
+    vi.mocked(youthRepublicFunctions.verifyVolunteer).mockResolvedValue({
+      status: "active",
+      identityDocumentRemoved: true,
+    });
+
+    const user = userEvent.setup();
+    renderWithSwr(
+      <ToastProvider>
+        <IdentityVerificationPage />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByRole("heading", { name: "Identity Verification" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Document Queue" })).not.toBeInTheDocument();
+    expect(youthRepublicFunctions.listPendingVolunteers).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText("Volunteer ID or email"), "YR-2026-000001");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    expect(youthRepublicFunctions.lookupVolunteerForVerification).toHaveBeenCalledWith(
+      { organizationId: "org-1", query: "YR-2026-000001" },
+      "staff-jwt",
+    );
+    expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
+    expect(screen.getByText(DOCUMENT_NUMBER)).toBeInTheDocument();
+    expect(screen.getByText("In-person requested")).toBeInTheDocument();
+    expect(screen.getByText("Pending verification")).toBeInTheDocument();
+
+    const approveBtn = screen.getByRole("button", { name: "Approve verification" });
+    expect(approveBtn).toBeDisabled();
+
+    await user.click(
+      screen.getByLabelText(/physically inspected this volunteer.*original government ID/i),
+    );
+    expect(approveBtn).toBeEnabled();
+
+    await user.click(approveBtn);
+    await waitFor(() => {
+      expect(youthRepublicFunctions.verifyVolunteer).toHaveBeenCalledWith(
+        {
+          volunteerId: "vol-1",
+          decision: "verify",
+          method: "physical",
+          organizationId: "org-1",
+        },
+        "staff-jwt",
+      );
+    });
+    expect(await screen.findByText("This volunteer is already verified.")).toBeInTheDocument();
+    expect(youthRepublicFunctions.getAttachment).not.toHaveBeenCalled();
+  });
+
+  it("shows empty message when exact physical lookup finds no match", async () => {
+    vi.mocked(useStaffPermissions).mockReturnValue({
+      ...allPerms,
+      canVerifyIdentity: false,
+      canVerifyIdentityPhysical: true,
+    });
+    vi.mocked(youthRepublicFunctions.lookupVolunteerForVerification).mockResolvedValue({
+      volunteer: null,
+    });
+
+    const user = userEvent.setup();
+    renderWithSwr(<IdentityVerificationPage />);
+
+    await user.type(screen.getByLabelText("Volunteer ID or email"), "YR-9999-000000");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+
+    expect(
+      await screen.findByText("No volunteer found matching that exact Volunteer ID or email."),
+    ).toBeInTheDocument();
+  });
+
+  it("allows central verifiers to switch between Document Queue and Physical Verification tabs", async () => {
+    const user = userEvent.setup();
+    renderWithSwr(<IdentityVerificationPage />);
+
+    expect(await screen.findByRole("tab", { name: "Document Queue" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await user.click(screen.getByRole("tab", { name: "Physical Verification" }));
+    expect(screen.getByLabelText("Volunteer ID or email")).toBeInTheDocument();
+  });
+
+  it("shows In-person requested in the queue when a pending volunteer opted into physical verification", async () => {
+    vi.mocked(youthRepublicFunctions.listPendingVolunteers).mockResolvedValue({
+      volunteers: [
+        {
+          ...volunteer,
+          idDocAttachmentId: null,
+          physicalVerificationRequested: true,
+        },
+      ],
+      total: 1,
+    });
+    renderWithSwr(<IdentityVerificationPage />);
+    expect(await screen.findByText("In-person requested")).toBeInTheDocument();
   });
 });
