@@ -422,9 +422,84 @@ Deno.test("mintStaffToken forces can_publish_drives_directly to false when readO
     organization_id: string;
     module: string;
     can_publish_drives_directly?: boolean;
+    can_review_drives?: boolean;
   }>;
   const entry = moduleAccess.find((m) => m.organization_id === org!.id && m.module === "youth-republic");
 
   assertEquals(entry?.can_publish_drives_directly, false);
+  assertEquals(entry?.can_review_drives, false);
+});
+
+Deno.test("mintStaffToken sets can_review_drives for City Lead (true) vs Chapter Lead (false) vs readOnly (false)", async () => {
+  Deno.env.set("STAFF_JWT_SECRET", "test-shared-secret-32-characters!");
+  const supabase = testClient();
+
+  const { data: org } = await supabase.from("organizations").insert({
+    name: "Review Drives Org", slug: `review-drives-${crypto.randomUUID()}`,
+  }).select("id").single();
+  const { data: mod } = await supabase.from("modules").select("id").eq("key", "youth-republic").single();
+  await supabase.from("org_modules").insert({ organization_id: org!.id, module_id: mod!.id });
+  await supabase.rpc("seed_youth_republic_system_roles", { p_org_id: org!.id, p_module_id: mod!.id });
+
+  const { data: cityLeadRole } = await supabase.from("roles")
+    .select("id").eq("organization_id", org!.id).eq("name", "City Lead").single();
+  const { data: chapterLeadRole } = await supabase.from("roles")
+    .select("id").eq("organization_id", org!.id).eq("name", "Chapter Lead").single();
+  const { data: chapter } = await supabase.from("chapters").insert({
+    organization_id: org!.id, name: `Lahore-${crypto.randomUUID()}`,
+  }).select("id").single();
+
+  const cityEmail = `city-review-${crypto.randomUUID()}@example.com`;
+  const { data: cityAuth } = await supabase.auth.admin.createUser({ email: cityEmail, email_confirm: true });
+  const { data: cityStaff } = await supabase.from("staff").insert({
+    auth_user_id: cityAuth!.user!.id, full_name: "City Lead", email: cityEmail,
+  }).select("id").single();
+  await supabase.from("staff_role_assignments").insert({
+    staff_id: cityStaff!.id,
+    organization_id: org!.id,
+    module_id: mod!.id,
+    role_id: cityLeadRole!.id,
+    scope_kind: "chapter",
+    chapter_id: chapter!.id,
+    scope_label: "Lahore",
+  });
+
+  const chapterEmail = `chapter-review-${crypto.randomUUID()}@example.com`;
+  const { data: chapterAuth } = await supabase.auth.admin.createUser({ email: chapterEmail, email_confirm: true });
+  const { data: chapterStaff } = await supabase.from("staff").insert({
+    auth_user_id: chapterAuth!.user!.id, full_name: "Chapter Lead", email: chapterEmail,
+  }).select("id").single();
+  await supabase.from("staff_role_assignments").insert({
+    staff_id: chapterStaff!.id,
+    organization_id: org!.id,
+    module_id: mod!.id,
+    role_id: chapterLeadRole!.id,
+    scope_kind: "chapter",
+    chapter_id: chapter!.id,
+    scope_label: "Lahore",
+  });
+
+  type Entry = { organization_id: string; module: string; can_review_drives?: boolean };
+
+  const cityToken = await mintStaffToken(supabase, cityStaff!.id, false);
+  const cityPayload = await verify(cityToken, await verifyKey());
+  const cityEntry = (cityPayload.module_access as Entry[]).find(
+    (m) => m.organization_id === org!.id && m.module === "youth-republic",
+  );
+  assertEquals(cityEntry?.can_review_drives, true);
+
+  const chapterToken = await mintStaffToken(supabase, chapterStaff!.id, false);
+  const chapterPayload = await verify(chapterToken, await verifyKey());
+  const chapterEntry = (chapterPayload.module_access as Entry[]).find(
+    (m) => m.organization_id === org!.id && m.module === "youth-republic",
+  );
+  assertEquals(chapterEntry?.can_review_drives, false);
+
+  const readOnlyCityToken = await mintStaffToken(supabase, cityStaff!.id, false, { readOnly: true });
+  const readOnlyCityPayload = await verify(readOnlyCityToken, await verifyKey());
+  const readOnlyCityEntry = (readOnlyCityPayload.module_access as Entry[]).find(
+    (m) => m.organization_id === org!.id && m.module === "youth-republic",
+  );
+  assertEquals(readOnlyCityEntry?.can_review_drives, false);
 });
 

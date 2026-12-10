@@ -537,10 +537,17 @@ export function CreateOpportunityForm({
 
       const targetOpportunityId = initialOpportunity?.id ?? createdOpportunityIdRef.current;
       if (targetOpportunityId) {
-        const isResubmitFromDraftOrRejected =
-          (initialOpportunity?.computedStatus === "draft" ||
-            initialOpportunity?.computedStatus === "rejected") &&
-          !isDraft;
+        const currentStatus = initialOpportunity?.computedStatus;
+        let statusOverride: "open" | "draft" | "pending_approval" | undefined;
+        if (isDraft) {
+          if (currentStatus === "pending_approval" || currentStatus === "rejected") {
+            statusOverride = "draft";
+          }
+        } else if (currentStatus === "draft" || currentStatus === "rejected") {
+          statusOverride = canPublishDirectly ? "open" : "pending_approval";
+        } else if (currentStatus === "pending_approval" && canPublishDirectly) {
+          statusOverride = "open";
+        }
         await updateOpportunity(
           {
             opportunityId: targetOpportunityId,
@@ -549,9 +556,7 @@ export function CreateOpportunityForm({
             chapterId: resolvedChapterId || null,
             type,
             coverImageUrl: coverImageUrl ?? null,
-            ...(isResubmitFromDraftOrRejected
-              ? { statusOverride: canPublishDirectly ? "open" : "pending_approval" }
-              : {}),
+            ...(statusOverride ? { statusOverride } : {}),
             ...common,
           },
           staffToken,

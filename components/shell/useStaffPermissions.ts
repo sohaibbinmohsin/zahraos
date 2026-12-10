@@ -7,7 +7,6 @@ import {
   useOrgTier,
   useIsOrgAdminOrAbove,
 } from "@/components/shell/AppShell";
-import { deriveRoleTitleFromPermissions } from "@/lib/capabilityMap";
 
 export interface StaffPermissions {
   // Drive permissions
@@ -187,17 +186,16 @@ export function useStaffPermissions(): StaffPermissions {
     claims?.impersonating === true || claims?.writesBlocked === true;
   const canPublishDrivesDirectly = Boolean(
     !isImpersonating &&
-    activeAccess?.module === "youth-republic" &&
-    activeAccess.canPublishDrivesDirectly === true
-  );
-  const derivedRole = deriveRoleTitleFromPermissions(
-    permissions,
-    isChapterScoped,
-    scopedChapterIds?.length ?? 1
+    (isPlatformOwner ||
+      (activeAccess?.module === "youth-republic" &&
+        activeAccess.canPublishDrivesDirectly === true))
   );
   const canReviewDrives = Boolean(
     !isImpersonating &&
-    (canPublishDrivesDirectly || derivedRole === "City Lead")
+    (isPlatformOwner ||
+      (activeAccess?.module === "youth-republic" &&
+        (activeAccess.canReviewDrives === true ||
+          activeAccess.canPublishDrivesDirectly === true)))
   );
 
   return useMemo<StaffPermissions>(

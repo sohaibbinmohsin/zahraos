@@ -13,6 +13,7 @@ export interface StaffTokenClaims {
     permissions: string[];
     chapterScopes?: Record<string, string[]>;
     canPublishDrivesDirectly?: boolean;
+    canReviewDrives?: boolean;
   }[];
   /** Present on a view-as token. Ordinary staff tokens leave these unset. */
   impersonating?: boolean;
@@ -85,6 +86,9 @@ export function decodeStaffTokenClaims(token: string): StaffTokenClaims {
             : undefined,
         ...(typeof m.can_publish_drives_directly === "boolean"
           ? { canPublishDrivesDirectly: !impersonating && m.can_publish_drives_directly }
+          : {}),
+        ...(typeof m.can_review_drives === "boolean"
+          ? { canReviewDrives: !impersonating && Boolean(m.can_review_drives) }
           : {}),
       }))
       : [],

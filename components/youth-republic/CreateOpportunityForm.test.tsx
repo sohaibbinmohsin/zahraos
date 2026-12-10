@@ -777,4 +777,115 @@ describe("CreateOpportunityForm", () => {
       );
     });
   }, 20000);
+
+  it("includes statusOverride: open when Publish is clicked on a pending_approval drive with canPublishDrivesDirectly", async () => {
+    vi.mocked(youthRepublicFunctions.updateOpportunity).mockResolvedValue({ opportunityId: "opp-pend" });
+    const onCreated = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <CreateOpportunityForm
+        organizationId="org-1"
+        staffToken="staff-jwt"
+        accessToken={null}
+        canPublishDrivesDirectly={true}
+        onCreated={onCreated}
+        initialOpportunity={{
+          id: "opp-pend",
+          name: "Pending Drive",
+          type: "community",
+          city: "Karachi",
+          description: "Summary",
+          about: "Details",
+          duties: ["Pack"],
+          eligibility: ["18+"],
+          whatToBring: ["CNIC"],
+          applicationOpenAt: "2026-06-01T00:00:00.000Z",
+          applicationDeadline: "2026-06-05T00:00:00.000Z",
+          activityStartAt: "2026-06-10T00:00:00.000Z",
+          computedStatus: "pending_approval",
+          applicationForm: {
+            version: 1,
+            fields: [{ id: "q1", type: "short_text", label: "Why?", required: true }],
+          },
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Proceed to Application Form Builder/i }));
+    await user.click(screen.getByRole("button", { name: /Preview Live Volunteer Experience/i }));
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+
+    await waitFor(() => {
+      expect(youthRepublicFunctions.updateOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          opportunityId: "opp-pend",
+          statusOverride: "open",
+        }),
+        "staff-jwt",
+      );
+      expect(onCreated).toHaveBeenCalled();
+    });
+  });
+
+  it("includes statusOverride: draft when Save draft is clicked on a pending_approval or rejected drive", async () => {
+    vi.mocked(youthRepublicFunctions.updateOpportunity).mockResolvedValue({ opportunityId: "opp-1" });
+    const onCreated = vi.fn();
+    const user = userEvent.setup();
+
+    const { unmount } = render(
+      <CreateOpportunityForm
+        organizationId="org-1"
+        staffToken="staff-jwt"
+        accessToken={null}
+        onCreated={onCreated}
+        initialOpportunity={{
+          id: "opp-pend",
+          name: "Pending Drive",
+          type: "community",
+          computedStatus: "pending_approval",
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.updateOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          opportunityId: "opp-pend",
+          statusOverride: "draft",
+        }),
+        "staff-jwt",
+      );
+    });
+    unmount();
+
+    vi.mocked(youthRepublicFunctions.updateOpportunity).mockClear();
+
+    render(
+      <CreateOpportunityForm
+        organizationId="org-1"
+        staffToken="staff-jwt"
+        accessToken={null}
+        onCreated={onCreated}
+        initialOpportunity={{
+          id: "opp-rej",
+          name: "Rejected Drive",
+          type: "community",
+          computedStatus: "rejected",
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.updateOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          opportunityId: "opp-rej",
+          statusOverride: "draft",
+        }),
+        "staff-jwt",
+      );
+    });
+  });
 });

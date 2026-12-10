@@ -1364,4 +1364,80 @@ describe("YouthRepublicOpportunitiesPage", () => {
       expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     });
   });
+
+  describe("useStaffPermissions drive approval flags", () => {
+    it("grants canPublishDrivesDirectly and canReviewDrives to Platform Owner even when activeAccess is null", async () => {
+      const { renderHook } = await import("@testing-library/react");
+      const { useStaffPermissions: realUseStaffPermissions } = await vi.importActual<
+        typeof import("@/components/shell/useStaffPermissions")
+      >("@/components/shell/useStaffPermissions");
+
+      vi.spyOn(shell, "useStaffClaims").mockReturnValue({
+        actorType: "staff",
+        staffId: "staff-owner",
+        platformOwner: true,
+        canVerifyIdentity: true,
+        orgRoles: [],
+        moduleAccess: [],
+      });
+      vi.spyOn(shell, "useSelectedOrg").mockReturnValue("org-1");
+
+      const { result } = renderHook(() => realUseStaffPermissions());
+      expect(result.current.canPublishDrivesDirectly).toBe(true);
+      expect(result.current.canReviewDrives).toBe(true);
+    });
+
+    it("reads canReviewDrives from moduleAccess for single-chapter City Lead (true) and Chapter Lead (false)", async () => {
+      const { renderHook } = await import("@testing-library/react");
+      const { useStaffPermissions: realUseStaffPermissions } = await vi.importActual<
+        typeof import("@/components/shell/useStaffPermissions")
+      >("@/components/shell/useStaffPermissions");
+
+      vi.spyOn(shell, "useSelectedOrg").mockReturnValue("org-1");
+
+      // Single-chapter City Lead
+      vi.spyOn(shell, "useStaffClaims").mockReturnValue({
+        actorType: "staff",
+        staffId: "staff-city",
+        platformOwner: false,
+        canVerifyIdentity: false,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [
+          {
+            organizationId: "org-1",
+            module: "youth-republic",
+            permissions: ["opportunities:read", "opportunities:write"],
+            chapterScopes: { "opportunities:write": ["ch-lhr"] },
+            canPublishDrivesDirectly: false,
+            canReviewDrives: true,
+          },
+        ],
+      });
+      const cityResult = renderHook(() => realUseStaffPermissions()).result;
+      expect(cityResult.current.canPublishDrivesDirectly).toBe(false);
+      expect(cityResult.current.canReviewDrives).toBe(true);
+
+      // Chapter Lead
+      vi.spyOn(shell, "useStaffClaims").mockReturnValue({
+        actorType: "staff",
+        staffId: "staff-chapter",
+        platformOwner: false,
+        canVerifyIdentity: false,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [
+          {
+            organizationId: "org-1",
+            module: "youth-republic",
+            permissions: ["opportunities:read", "opportunities:write"],
+            chapterScopes: { "opportunities:write": ["ch-lhr"] },
+            canPublishDrivesDirectly: false,
+            canReviewDrives: false,
+          },
+        ],
+      });
+      const chapterResult = renderHook(() => realUseStaffPermissions()).result;
+      expect(chapterResult.current.canPublishDrivesDirectly).toBe(false);
+      expect(chapterResult.current.canReviewDrives).toBe(false);
+    });
+  });
 });

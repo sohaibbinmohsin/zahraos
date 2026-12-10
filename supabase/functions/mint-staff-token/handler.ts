@@ -11,6 +11,7 @@ interface ModuleAccessEntry {
   permissions: string[];
   chapter_scopes?: Record<string, string[]>;
   can_publish_drives_directly?: boolean;
+  can_review_drives?: boolean;
 }
 
 export interface MintStaffTokenOptions {
@@ -206,7 +207,7 @@ export async function mintStaffToken(
   const moduleAccessOut = rawModuleAccessOut.map((entry) => {
     if (entry.module !== MODULE_YOUTH_REPUBLIC) return entry;
     if (readOnly) {
-      return { ...entry, can_publish_drives_directly: false };
+      return { ...entry, can_publish_drives_directly: false, can_review_drives: false };
     }
     const orgTier = (orgRoleRows ?? []).find((r) => r.organization_id === entry.organization_id)?.org_tier ?? null;
     const orgRoleNames = (assignmentRows ?? [])
@@ -227,7 +228,17 @@ export async function mintStaffToken(
       cityLeadCities: [],
       chapterLeadChapters: [],
     });
-    return { ...entry, can_publish_drives_directly: canPublish };
+    const canReview =
+      Boolean(platformOwner || staffRow?.platform_owner) ||
+      unconstrainedOrgIds.has(entry.organization_id) ||
+      orgRoleNames.includes("Super Admin") ||
+      orgRoleNames.includes("Org Admin") ||
+      orgRoleNames.includes("City Lead");
+    return {
+      ...entry,
+      can_publish_drives_directly: canPublish,
+      can_review_drives: canReview,
+    };
   });
   const claims: Record<string, unknown> = {
     exp: getNumericDate(options?.ttlSeconds ?? 60 * 60),
