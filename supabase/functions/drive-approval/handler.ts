@@ -107,13 +107,14 @@ export async function reviewDriveApproval(
   if (!baseUrl) throw new Error("youth_republic_unconfigured");
   const normalizedBaseUrl = baseUrl.replace(/\/$/, "");
 
-  const staffToken = await staffTokenFor(supabase, reviewer, mintToken);
+  const lookupToken = await mintToken(supabase, reviewer.staffId, true, { ttlSeconds: 60 });
   const opportunity = await loadOpportunity(
     fetchFn,
     normalizedBaseUrl,
-    staffToken,
+    lookupToken,
     opportunityId,
   );
+  const staffToken = await staffTokenFor(supabase, reviewer, mintToken);
 
   if (opportunity.orgId && opportunity.orgId !== organizationId) {
     throw new Error("forbidden");
