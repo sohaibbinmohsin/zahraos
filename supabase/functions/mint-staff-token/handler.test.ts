@@ -328,3 +328,103 @@ Deno.test("mintStaffToken strictly pins chapter_scopes for Chapter Admin", async
   assertEquals(entry.chapter_scopes["hours:update"], [chapter!.id]);
 });
 
+Deno.test("mintStaffToken sets per-org can_publish_drives_directly for multi-org user", async () => {
+  Deno.env.set("STAFF_JWT_SECRET", "test-shared-secret-32-characters!");
+  const supabase = testClient();
+
+  const { data: orgA } = await supabase.from("organizations").insert({
+    name: "MultiOrg A", slug: `multiorg-a-${crypto.randomUUID()}`,
+  }).select("id").single();
+  const { data: orgB } = await supabase.from("organizations").insert({
+    name: "MultiOrg B", slug: `multiorg-b-${crypto.randomUUID()}`,
+  }).select("id").single();
+
+  const { data: mod } = await supabase.from("modules").select("id").eq("key", "youth-republic").single();
+  await supabase.from("org_modules").insert([
+    { organization_id: orgA!.id, module_id: mod!.id },
+    { organization_id: orgB!.id, module_id: mod!.id },
+  ]);
+  await supabase.rpc("seed_youth_republic_system_roles", { p_org_id: orgA!.id, p_module_id: mod!.id });
+  await supabase.rpc("seed_youth_republic_system_roles", { p_org_id: orgB!.id, p_module_id: mod!.id });
+
+  const { data: orgAdminRoleA } = await supabase.from("roles")
+    .select("id").eq("organization_id", orgA!.id).eq("name", "Org Admin").single();
+  const { data: chapterLeadRoleB } = await supabase.from("roles")
+    .select("id").eq("organization_id", orgB!.id).eq("name", "Chapter Lead").single();
+
+  const { data: chapterB } = await supabase.from("chapters").insert({
+    organization_id: orgB!.id, name: `Karachi-${crypto.randomUUID()}`,
+  }).select("id").single();
+
+  const email = `multiorg-${crypto.randomUUID()}@example.com`;
+  const { data: authUser } = await supabase.auth.admin.createUser({ email, email_confirm: true });
+  const { data: staff } = await supabase.from("staff").insert({
+    auth_user_id: authUser!.user!.id, full_name: "Multi Org User", email,
+  }).select("id").single();
+
+  await supabase.from("staff_role_assignments").insert([
+    {
+      staff_id: staff!.id,
+      organization_id: orgA!.id,
+      module_id: mod!.id,
+      role_id: orgAdminRoleA!.id,
+      scope_kind: "org_wide",
+      scope_label: "National / All Chapters",
+    },
+    {
+      staff_id: staff!.id,
+      organization_id: orgB!.id,
+      module_id: mod!.id,
+      role_id: chapterLeadRoleB!.id,
+      scope_kind: "chapter",
+      chapter_id: chapterB!.id,
+      scope_label: "Karachi",
+    },
+  ]);
+
+  const token = await mintStaffToken(supabase, staff!.id, false);
+  const payload = await verify(token, await verifyKey());
+  const moduleAccess = payload.module_access as Array<{
+    organization_id: string;
+    module: string;
+    can_publish_drives_directly?: boolean;
+  }>;
+
+  const entryA = moduleAccess.find((m) => m.organization_id === orgA!.id && m.module === "youth-republic");
+  const entryB = moduleAccess.find((m) => m.organization_id === orgB!.id && m.module === "youth-republic");
+
+  assertEquals(entryA?.can_publish_drives_directly, true);
+  assertEquals(entryB?.can_publish_drives_directly, false);
+});
+
+Deno.test("mintStaffToken forces can_publish_drives_directly to false when readOnly is true", async () => {
+  Deno.env.set("STAFF_JWT_SECRET", "test-shared-secret-32-characters!");
+  const supabase = testClient();
+
+  const { data: org } = await supabase.from("organizations").insert({
+    name: "ViewAs Org", slug: `viewas-${crypto.randomUUID()}`,
+  }).select("id").single();
+  const { data: mod } = await supabase.from("modules").select("id").eq("key", "youth-republic").single();
+  await supabase.from("org_modules").insert({ organization_id: org!.id, module_id: mod!.id });
+
+  const email = `viewas-${crypto.randomUUID()}@example.com`;
+  const { data: authUser } = await supabase.auth.admin.createUser({ email, email_confirm: true });
+  const { data: staff } = await supabase.from("staff").insert({
+    auth_user_id: authUser!.user!.id, full_name: "ViewAs Super Admin", email,
+  }).select("id").single();
+  await supabase.from("staff_org_roles").insert({
+    staff_id: staff!.id, organization_id: org!.id, org_tier: "super_admin",
+  });
+
+  const token = await mintStaffToken(supabase, staff!.id, false, { readOnly: true });
+  const payload = await verify(token, await verifyKey());
+  const moduleAccess = payload.module_access as Array<{
+    organization_id: string;
+    module: string;
+    can_publish_drives_directly?: boolean;
+  }>;
+  const entry = moduleAccess.find((m) => m.organization_id === org!.id && m.module === "youth-republic");
+
+  assertEquals(entry?.can_publish_drives_directly, false);
+});
+
