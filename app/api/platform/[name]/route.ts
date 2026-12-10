@@ -328,20 +328,27 @@ export async function POST(
           const roleIds = [...new Set(assignments.map((a: any) => a.role_id))];
           const { data: roles } = await supabaseAdmin
             .from("roles")
-            .select("id, name")
+            .select("id, name, role_permissions(permissions(resource, action))")
             .in("id", roleIds);
 
-          const roleMap = new Map((roles ?? []).map((r: any) => [r.id, r.name]));
+          const roleMap = new Map((roles ?? []).map((r: any) => [r.id, r]));
 
           for (const a of assignments) {
-            const rName = roleMap.get(a.role_id);
+            const role = roleMap.get(a.role_id) as any;
+            const rName = role?.name;
+            const hasChaptersWrite = (role?.role_permissions ?? []).some(
+              (rp: any) => rp.permissions?.resource === "chapters" && rp.permissions?.action === "write",
+            );
             if (rName === "Super Admin" || (rName === "Org Admin" && a.scope_kind === "org_wide")) {
               isAuthorized = true;
               callerIsOrgAdminOrAbove = true;
               break;
             }
+            if (hasChaptersWrite && a.scope_kind === "org_wide") {
+              isAuthorized = true;
+            }
             if (
-              authorizedRoleNames.includes(rName || "") &&
+              (authorizedRoleNames.includes(rName || "") || hasChaptersWrite) &&
               a.scope_kind === "chapter" &&
               a.chapter_id === chapterId
             ) {
@@ -445,6 +452,32 @@ export async function POST(
         if (upsertError) {
           return NextResponse.json({ error: upsertError.message }, { status: 500 });
         }
+      }
+    }
+
+    const yrUrl = process.env.YOUTH_REPUBLIC_SUPABASE_URL || "https://kbotpktgojpvkotigrjh.supabase.co";
+    const yrKey = process.env.YOUTH_REPUBLIC_SERVICE_ROLE_KEY;
+    if (yrKey) {
+      try {
+        const { data: syncedChapter } = await supabaseAdmin
+          .from("chapters")
+          .select("id, organization_id, name, city, status, logo_url, about")
+          .eq("id", chapterId)
+          .single();
+        if (syncedChapter) {
+          await fetch(`${yrUrl}/rest/v1/chapters`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              apikey: yrKey,
+              Authorization: `Bearer ${yrKey}`,
+              Prefer: "resolution=merge-duplicates",
+            },
+            body: JSON.stringify(syncedChapter),
+          });
+        }
+      } catch (syncErr) {
+        console.error("Failed to sync updated chapter to Youth Republic:", syncErr);
       }
     }
 

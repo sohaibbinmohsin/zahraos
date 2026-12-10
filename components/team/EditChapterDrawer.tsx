@@ -140,21 +140,48 @@ export function EditChapterDrawer({
       showToast("Please choose an image file.", "error");
       return;
     }
+    const supportedTypes = ["image/jpeg", "image/png", "image/webp", "image/svg+xml"];
+    if (!supportedTypes.includes(file.type)) {
+      showToast("Logo must be a PNG, JPG, WebP, or SVG image.", "error");
+      return;
+    }
     setLogoUploading(true);
     try {
-      const { uploadUrl, publicUrl } = await requestPublicAssetUpload(
-        { domain: "logo", contentType: file.type },
-        accessToken,
-      );
-      const res = await fetch(uploadUrl, {
-        method: "PUT",
-        body: file,
-        headers: { "Content-Type": file.type },
-      });
-      if (!res.ok) {
-        throw new Error("Failed to upload image file to storage.");
+      let uploadedUrl: string;
+      try {
+        const { uploadUrl, publicUrl } = await requestPublicAssetUpload(
+          { domain: "logo", contentType: file.type },
+          accessToken,
+        );
+        const res = await fetch(uploadUrl, {
+          method: "PUT",
+          body: file,
+          headers: { "Content-Type": file.type },
+        });
+        if (!res.ok) {
+          throw new Error("Failed to upload image file to storage.");
+        }
+        uploadedUrl = publicUrl;
+      } catch (directError) {
+        // Direct browser PUT fails when R2 CORS does not list the admin origin.
+        const fallbackRes = await fetch("/api/uploads/logo", {
+          method: "POST",
+          headers: {
+            "Content-Type": file.type,
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: file,
+        });
+        const payload = await fallbackRes.json().catch(() => ({}));
+        if (!fallbackRes.ok || typeof payload.publicUrl !== "string") {
+          if (typeof payload.error === "string" && payload.error) {
+            throw new Error(payload.error);
+          }
+          throw directError instanceof Error ? directError : new Error("Logo upload failed.");
+        }
+        uploadedUrl = payload.publicUrl;
       }
-      setLogoUrl(publicUrl);
+      setLogoUrl(uploadedUrl);
       setLogoError(false);
       showToast("Logo uploaded successfully.");
     } catch (err) {
