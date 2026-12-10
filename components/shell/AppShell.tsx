@@ -661,12 +661,13 @@ export function AppShell({
   const displayName = fullName || (isMaseehaModule ? "Saving 9 Admin" : null);
 
   const initials = displayName
-    ? displayName
-        .split(" ")
-        .map((p) => p[0])
-        .join("")
-        .toUpperCase()
-        .slice(0, 2)
+    ? (() => {
+        const parts = displayName.trim().split(/\s+/).filter(Boolean);
+        if (parts.length >= 2) {
+          return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+        }
+        return (parts[0]?.slice(0, 2) ?? "S9").toUpperCase();
+      })()
     : "S9";
 
   const isAuthPage = pathname === "/login" || pathname === "/set-password";

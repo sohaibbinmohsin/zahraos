@@ -231,20 +231,19 @@ describe("IdentityVerificationPage", () => {
     );
   });
 
-  it("does not fetch a document or offer a decision when nothing is on file", async () => {
+  it("hides awaiting-document volunteers from the queue and never fetches an attachment for them", async () => {
     vi.mocked(youthRepublicFunctions.listPendingVolunteers).mockResolvedValue({
       volunteers: [{ ...volunteer, idDocAttachmentId: null }],
       total: 1,
     });
-    const user = userEvent.setup();
     renderWithSwr(<IdentityVerificationPage />);
 
-    expect(await screen.findByText("Awaiting document")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Review" }));
-    expect(await screen.findByText(/No identity document is on file/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText("No volunteers are waiting for identity verification."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Awaiting document")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review" })).not.toBeInTheDocument();
     expect(youthRepublicFunctions.getAttachment).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
   });
 
   it("drops a signed URL that arrives after the review is closed", async () => {
@@ -413,18 +412,32 @@ describe("IdentityVerificationPage", () => {
     expect(screen.getByLabelText("Volunteer ID or email")).toBeInTheDocument();
   });
 
-  it("shows In-person requested in the queue when a pending volunteer opted into physical verification", async () => {
+  it("excludes volunteers without a document on file from the Document Queue", async () => {
     vi.mocked(youthRepublicFunctions.listPendingVolunteers).mockResolvedValue({
       volunteers: [
+        volunteer,
         {
           ...volunteer,
+          id: "vol-physical-only",
+          fullName: "In Person Applicant",
+          volunteerCode: "YR-2026-000099",
           idDocAttachmentId: null,
           physicalVerificationRequested: true,
+        },
+        {
+          ...volunteer,
+          id: "vol-awaiting",
+          fullName: "Awaiting Doc Applicant",
+          volunteerCode: "YR-2026-000098",
+          idDocAttachmentId: null,
+          physicalVerificationRequested: false,
         },
       ],
       total: 1,
     });
     renderWithSwr(<IdentityVerificationPage />);
-    expect(await screen.findByText("In-person requested")).toBeInTheDocument();
+    expect(await screen.findByText("Aisha Khan")).toBeInTheDocument();
+    expect(screen.queryByText("In Person Applicant")).not.toBeInTheDocument();
+    expect(screen.queryByText("Awaiting Doc Applicant")).not.toBeInTheDocument();
   });
 });

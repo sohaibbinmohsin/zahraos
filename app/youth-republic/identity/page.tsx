@@ -98,7 +98,7 @@ export default function IdentityVerificationPage() {
     },
   );
 
-  const volunteers = data?.volunteers ?? [];
+  const volunteers = (data?.volunteers ?? []).filter((v) => Boolean(v.idDocAttachmentId));
   const total = data?.total ?? 0;
 
   const closeReview = useCallback(() => {
