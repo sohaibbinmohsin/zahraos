@@ -117,19 +117,40 @@ export default function OrganizationPage() {
     }
     setLogoUploading(true);
     try {
-      const { uploadUrl, publicUrl } = await requestPublicAssetUpload(
-        { domain: "logo", contentType: file.type },
-        accessToken,
-      );
-      const res = await fetch(uploadUrl, {
-        method: "PUT",
-        body: file,
-        headers: { "Content-Type": file.type },
-      });
-      if (!res.ok) {
-        throw new Error("Failed to upload image file to storage.");
+      let uploadedUrl: string;
+      try {
+        const { uploadUrl, publicUrl } = await requestPublicAssetUpload(
+          { domain: "logo", contentType: file.type },
+          accessToken,
+        );
+        const res = await fetch(uploadUrl, {
+          method: "PUT",
+          body: file,
+          headers: { "Content-Type": file.type },
+        });
+        if (!res.ok) {
+          throw new Error("Failed to upload image file to storage.");
+        }
+        uploadedUrl = publicUrl;
+      } catch (directError) {
+        const fallbackRes = await fetch("/api/uploads/logo", {
+          method: "POST",
+          headers: {
+            "Content-Type": file.type,
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: file,
+        });
+        const payload = await fallbackRes.json().catch(() => ({}));
+        if (!fallbackRes.ok || typeof payload.publicUrl !== "string") {
+          if (typeof payload.error === "string" && payload.error) {
+            throw new Error(payload.error);
+          }
+          throw directError instanceof Error ? directError : new Error("Logo upload failed.");
+        }
+        uploadedUrl = payload.publicUrl;
       }
-      setProfile({ ...profile, logoUrl: publicUrl });
+      setProfile({ ...profile, logoUrl: uploadedUrl });
     } catch (err) {
       showToast(err instanceof Error ? `Logo upload failed: ${err.message}` : "Logo upload failed.", "error");
     } finally {

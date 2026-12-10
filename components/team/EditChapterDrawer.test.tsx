@@ -140,6 +140,48 @@ describe("EditChapterDrawer", () => {
     expect(showToast).toHaveBeenCalledWith("Logo uploaded successfully.");
   });
 
+  it("falls back to /api/uploads/logo when direct R2 PUT fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ publicUrl: "https://cdn.example.com/logos/chapters/fallback.png" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    render(
+      <EditChapterDrawer
+        open={true}
+        onClose={vi.fn()}
+        chapter={mockChapter}
+        organizationId="org-1"
+        accessToken="access-token"
+      />
+    );
+
+    const file = new File(["test-image-content"], "new-chapter-logo.png", { type: "image/png" });
+    const fileInput = screen.getByLabelText(/Upload Chapter Logo/i);
+    await user.upload(fileInput, file);
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith("/api/uploads/logo", {
+        method: "POST",
+        headers: {
+          "Content-Type": "image/png",
+          Authorization: "Bearer access-token",
+        },
+        body: file,
+      });
+    });
+    expect(screen.getByAltText("Chapter logo")).toHaveAttribute(
+      "src",
+      "https://cdn.example.com/logos/chapters/fallback.png",
+    );
+    expect(showToast).toHaveBeenCalledWith("Logo uploaded successfully.");
+  });
+
   it("does not render a Verify ID button in the Add Team Member form", async () => {
     render(
       <EditChapterDrawer

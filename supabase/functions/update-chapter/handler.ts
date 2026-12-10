@@ -70,13 +70,22 @@ export async function updateChapter(
         const roleIds = [...new Set(assignments.map((a) => a.role_id))];
         const { data: roles } = await supabase
           .from("roles")
-          .select("id, name")
+          .select("id, name, role_permissions(permissions(resource, action))")
           .in("id", roleIds);
 
-        const roleMap = new Map((roles ?? []).map((r) => [r.id, r.name]));
+        type RoleWithPerms = {
+          id: string;
+          name: string;
+          role_permissions?: Array<{ permissions: { resource: string; action: string } | null }> | null;
+        };
+        const roleMap = new Map(((roles ?? []) as unknown as RoleWithPerms[]).map((r) => [r.id, r]));
 
         for (const a of assignments) {
-          const roleName = roleMap.get(a.role_id);
+          const role = roleMap.get(a.role_id);
+          const roleName = role?.name;
+          const hasChaptersWrite = (role?.role_permissions ?? []).some(
+            (rp) => rp.permissions?.resource === "chapters" && rp.permissions?.action === "write",
+          );
           // Super Admin is always org-wide
           if (roleName === "Super Admin") {
             isAuthorized = true;
@@ -89,9 +98,13 @@ export async function updateChapter(
             callerIsOrgAdminOrAbove = true;
             break;
           }
-          // Chapter Admin, Chapter Lead, City Lead whose assigned chapter matches input.chapterId
+          // Org-wide chapters:write permission
+          if (hasChaptersWrite && a.scope_kind === "org_wide") {
+            isAuthorized = true;
+          }
+          // Chapter Admin, Chapter Lead, City Lead, or custom role with chapters:write scoped to input.chapterId
           if (
-            authorizedRoleNames.includes(roleName || "") &&
+            (authorizedRoleNames.includes(roleName || "") || hasChaptersWrite) &&
             a.scope_kind === "chapter" &&
             a.chapter_id === input.chapterId
           ) {
