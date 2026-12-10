@@ -2,14 +2,22 @@
 -- and grant it to Super Admin, Org Admin, City Lead, and Chapter Lead roles in
 -- the youth-republic module.
 
--- 1. Seed identity:verify_physical permission for youth-republic module
+-- 1. Allow 'verify_physical' on permissions.action (0005 only allowed read/write/update/delete)
+alter table permissions
+  drop constraint if exists permissions_action_check;
+
+alter table permissions
+  add constraint permissions_action_check
+  check (action in ('read', 'write', 'update', 'delete', 'verify_physical'));
+
+-- 2. Seed identity:verify_physical permission for youth-republic module
 insert into permissions (module_id, resource, action)
 select m.id, 'identity', 'verify_physical'
 from modules m
 where m.key = 'youth-republic'
 on conflict (module_id, resource, action) do nothing;
 
--- 2. Backfill existing Super Admin, Org Admin, City Lead, and Chapter Lead roles
+-- 3. Backfill existing Super Admin, Org Admin, City Lead, and Chapter Lead roles
 insert into role_permissions (role_id, permission_id)
 select r.id, p.id
 from roles r
@@ -21,7 +29,7 @@ join permissions p
 where r.name in ('Super Admin', 'Org Admin', 'City Lead', 'Chapter Lead')
 on conflict (role_id, permission_id) do nothing;
 
--- 3. Keep newly seeded organizations aligned with the new permission
+-- 4. Keep newly seeded organizations aligned with the new permission
 create or replace function seed_youth_republic_system_roles(p_org_id uuid, p_module_id uuid)
 returns void as $$
 begin
