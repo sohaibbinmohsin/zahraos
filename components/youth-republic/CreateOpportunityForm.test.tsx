@@ -90,7 +90,7 @@ describe("CreateOpportunityForm", () => {
     // Publishing requires at least one Step 2 question.
     await user.click(screen.getByRole("button", { name: /\+ Add Question/i }));
     await user.click(screen.getByRole("button", { name: /Preview Live Volunteer Experience/i }));
-    await user.click(screen.getByRole("button", { name: "Create drive" }));
+    await user.click(screen.getByRole("button", { name: "Publish" }));
 
     await waitFor(() => {
       expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
@@ -167,7 +167,7 @@ describe("CreateOpportunityForm", () => {
     expect(archiveBtn.className).toContain("btn-danger");
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Create drive" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Update changes" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Proceed to Application Form Builder/i })).toBeInTheDocument();
 
@@ -415,7 +415,7 @@ describe("CreateOpportunityForm", () => {
     await user.click(screen.getByRole("button", { name: /Proceed to Application Form Builder/i }));
     await user.click(screen.getByRole("button", { name: /\+ Add Question/i }));
     await user.click(screen.getByRole("button", { name: /Preview Live Volunteer Experience/i }));
-    await user.click(screen.getByRole("button", { name: "Create drive" }));
+    await user.click(screen.getByRole("button", { name: "Publish" }));
 
     await waitFor(() => {
       expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
@@ -566,7 +566,7 @@ describe("CreateOpportunityForm", () => {
     // Publishing requires at least one Step 2 question.
     await user.click(screen.getByRole("button", { name: /\+ Add Question/i }));
     await user.click(screen.getByRole("button", { name: /Preview Live Volunteer Experience/i }));
-    await user.click(screen.getByRole("button", { name: "Create drive" }));
+    await user.click(screen.getByRole("button", { name: "Publish" }));
 
     await waitFor(() => {
       expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(

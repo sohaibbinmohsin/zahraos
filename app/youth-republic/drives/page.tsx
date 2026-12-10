@@ -6,11 +6,13 @@ import {
   listOpportunities,
   getOpportunityDetail,
   updateOpportunity,
+  driveApproval,
   type OpportunitySummary,
   type OpportunityDetail,
 } from "@/lib/youthRepublicFunctions";
 import useSWR from "swr";
-import { useSelectedOrg, useShellAccessToken, useShellStaffToken } from "@/components/shell/AppShell";
+import { useSelectedOrg, useShellAccessToken, useShellStaffToken, useStaffClaims } from "@/components/shell/AppShell";
+import { getBrowserSupabaseClient } from "@/lib/supabase/browserClient";
 import { CreateOpportunityForm } from "@/components/youth-republic/CreateOpportunityForm";
 import { ImpactStatsModal } from "@/components/youth-republic/ImpactStatsModal";
 import { Select, type SelectOption } from "@/components/ui/Select";
@@ -50,6 +52,8 @@ const STATUS_OPTIONS: SelectOption[] = [
   { value: "in_progress", label: "In Progress" },
   { value: "coming_soon", label: "Coming Soon" },
   { value: "completed", label: "Completed" },
+  { value: "pending_approval", label: "Pending Approval" },
+  { value: "rejected", label: "Rejected" },
   { value: "draft", label: "Draft" },
   { value: "archived", label: "Archived" },
 ];
@@ -75,6 +79,8 @@ function cardStatus(
 ): { pill: { label: string; cls: string }; running: boolean } {
   if (archived) return { pill: { label: "Archived", cls: "badge-neu" }, running: false };
   if (opp.computedStatus === "draft") return { pill: { label: "Draft", cls: "badge-draft" }, running: false };
+  if (opp.computedStatus === "pending_approval") return { pill: { label: "Pending Approval", cls: "badge-pend" }, running: false };
+  if (opp.computedStatus === "rejected") return { pill: { label: "Rejected", cls: "badge-neg" }, running: false };
 
   const deadlinePassed = opp.applicationDeadline
     ? new Date(opp.applicationDeadline).getTime() < Date.now()
@@ -158,6 +164,8 @@ export default function YouthRepublicDrivesPage() {
   const { showToast } = useToast();
   const confirm = useConfirm();
   const staffToken = useShellStaffToken();
+  const claims = useStaffClaims();
+  const staffId = claims?.staffId ?? null;
   const perms = useStaffPermissions();
   const [busy, setBusy] = useState<{ id: string; action: "archive" | "delete" } | null>(null);
 
@@ -168,6 +176,9 @@ export default function YouthRepublicDrivesPage() {
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const [openingEditorId, setOpeningEditorId] = useState<string | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<OpportunitySummary | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
 
   // Cached by org, so coming back to this tab renders the previous list
   // immediately and revalidates underneath instead of flashing a skeleton.
@@ -194,6 +205,77 @@ export default function YouthRepublicDrivesPage() {
   const loadFailed = data === undefined && drivesError != null;
   const loading = isLoading;
   const load = mutate;
+
+  async function resolveAccessToken(): Promise<string | null> {
+    if (accessToken) return accessToken;
+    try {
+      const { data: sessionData } = await getBrowserSupabaseClient().auth.getSession();
+      return sessionData.session?.access_token ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function handleApprove(opp: OpportunitySummary) {
+    if (!organizationId || reviewingId) return;
+    const token = await resolveAccessToken();
+    if (!token) {
+      showToast("Session expired. Please sign in again.", "error");
+      return;
+    }
+    setReviewingId(opp.id);
+    try {
+      await driveApproval(
+        { organizationId, opportunityId: opp.id, decision: "approved" },
+        token,
+      );
+      showToast(`"${opp.name}" approved and published.`);
+      await load();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to approve drive.";
+      showToast(
+        msg === "forbidden" ? "You don't have permission to approve this drive." : `Failed to approve: ${msg}`,
+        "error",
+      );
+    } finally {
+      setReviewingId(null);
+    }
+  }
+
+  async function handleConfirmReject() {
+    if (!organizationId || !rejectTarget || reviewingId) return;
+    const token = await resolveAccessToken();
+    if (!token) {
+      showToast("Session expired. Please sign in again.", "error");
+      return;
+    }
+    const target = rejectTarget;
+    const trimmedReason = rejectReason.trim();
+    setReviewingId(target.id);
+    try {
+      await driveApproval(
+        {
+          organizationId,
+          opportunityId: target.id,
+          decision: "rejected",
+          ...(trimmedReason ? { rejectionReason: trimmedReason } : {}),
+        },
+        token,
+      );
+      showToast(`"${target.name}" rejected.`);
+      setRejectTarget(null);
+      setRejectReason("");
+      await load();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to reject drive.";
+      showToast(
+        msg === "forbidden" ? "You don't have permission to reject this drive." : `Failed to reject: ${msg}`,
+        "error",
+      );
+    } finally {
+      setReviewingId(null);
+    }
+  }
 
   async function openEditor(oppId: string) {
     if (!staffToken) return;
@@ -224,6 +306,8 @@ export default function YouthRepublicDrivesPage() {
         applicationForm: d.applicationForm,
         computedStatus: summary?.computedStatus ?? d.computedStatus,
         deactivatedAt: summary?.deactivatedAt ?? null,
+        rejectionReason: d.rejectionReason ?? summary?.rejectionReason ?? null,
+        submittedByStaffId: d.submittedByStaffId ?? summary?.submittedByStaffId ?? null,
       });
     } catch (err) {
       console.error(err);
@@ -372,6 +456,7 @@ export default function YouthRepublicDrivesPage() {
               organizationId={organizationId}
               staffToken={staffToken}
               accessToken={accessToken}
+              canPublishDrivesDirectly={perms.canPublishDrivesDirectly}
               initialOpportunity={editTarget ?? undefined}
               onCreated={() => {
                 setIsCreating(false);
@@ -398,6 +483,8 @@ export default function YouthRepublicDrivesPage() {
     if (statusFilter === "archived") return Boolean(opp.deactivatedAt);
     if (opp.deactivatedAt) return false;
     if (statusFilter === "draft") return opp.computedStatus === "draft";
+    if (statusFilter === "pending_approval") return opp.computedStatus === "pending_approval";
+    if (statusFilter === "rejected") return opp.computedStatus === "rejected";
     if (statusFilter === "completed") return opp.computedStatus === "completed";
     if (statusFilter === "coming_soon") return opp.computedStatus === "coming_soon";
     if (statusFilter === "in_progress") return opp.computedStatus === "in_progress";
@@ -412,7 +499,14 @@ export default function YouthRepublicDrivesPage() {
 
     if (statusFilter === "closed") {
       if (opp.computedStatus === "closed") return true;
-      if (deadlinePassed && opp.computedStatus !== "draft" && opp.computedStatus !== "completed" && opp.computedStatus !== "coming_soon") {
+      if (
+        deadlinePassed &&
+        opp.computedStatus !== "draft" &&
+        opp.computedStatus !== "completed" &&
+        opp.computedStatus !== "coming_soon" &&
+        opp.computedStatus !== "pending_approval" &&
+        opp.computedStatus !== "rejected"
+      ) {
         return true;
       }
       return false;
@@ -464,10 +558,12 @@ export default function YouthRepublicDrivesPage() {
             const dateRange = fmtDateRange(opp.activityStartAt, opp.activityEndAt);
             const archived = Boolean(opp.deactivatedAt);
             const isDraft = opp.computedStatus === "draft";
+            const isPendingApproval = opp.computedStatus === "pending_approval";
+            const isRejected = opp.computedStatus === "rejected";
             const { pill, running } = cardStatus(opp, archived);
-            // The public /opportunities/:id page 404s drafts and deactivated
+            // The public /opportunities/:id page 404s non-live and deactivated
             // drives, so those cards have nothing to share.
-            const shareButton = !archived && !isDraft ? (
+            const shareButton = !archived && !isDraft && !isPendingApproval && !isRejected ? (
               <button
                 type="button"
                 className="btn btn-secondary btn-xs"
@@ -485,6 +581,18 @@ export default function YouthRepublicDrivesPage() {
                 <span>Share</span>
               </button>
             ) : null;
+
+            const canEditCard =
+              perms.hasChapterPermission("opportunities:write", opp.chapterId) &&
+              (!isPendingApproval ||
+                Boolean(perms.canPublishDrivesDirectly) ||
+                (Boolean(staffId) && opp.submittedByStaffId === staffId));
+
+            const canReviewCard =
+              !archived &&
+              isPendingApproval &&
+              Boolean(perms.canReviewDrives) &&
+              !(Boolean(staffId) && opp.submittedByStaffId === staffId);
 
             return (
               <div key={opp.id} className="opp-card" style={archived ? { opacity: 0.6 } : undefined}>
@@ -563,6 +671,11 @@ export default function YouthRepublicDrivesPage() {
                   {!archived && isDraft && (
                     <div className="opp-draft-note">Not published yet</div>
                   )}
+                  {!archived && isRejected && opp.rejectionReason && (
+                    <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2.5 py-1.5 mb-2">
+                      <span className="font-semibold">Rejected:</span> {opp.rejectionReason}
+                    </div>
+                  )}
 
                   <div className="opp-card-actions">
                     {archived ? (
@@ -592,7 +705,7 @@ export default function YouthRepublicDrivesPage() {
                       </>
                     ) : (
                       <>
-                        {perms.hasChapterPermission("opportunities:write", opp.chapterId) && (
+                        {canEditCard && (
                           <LoadingButton
                             className="btn btn-secondary btn-xs"
                             disabled={openingEditorId !== null}
@@ -612,8 +725,33 @@ export default function YouthRepublicDrivesPage() {
 
                         {shareButton}
 
-                        {isDraft ? (
-                          perms.canPublishDrives && (
+                        {isPendingApproval ? (
+                          canReviewCard && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-xs text-red-600 border-red-200 hover:bg-red-50"
+                                disabled={reviewingId !== null}
+                                onClick={() => {
+                                  setRejectTarget(opp);
+                                  setRejectReason("");
+                                }}
+                              >
+                                Reject
+                              </button>
+                              <LoadingButton
+                                className="btn btn-dark btn-xs"
+                                disabled={reviewingId !== null}
+                                loading={reviewingId === opp.id}
+                                loadingText="Approving…"
+                                onClick={() => void handleApprove(opp)}
+                              >
+                                Approve &amp; Publish
+                              </LoadingButton>
+                            </>
+                          )
+                        ) : isRejected ? null : isDraft ? (
+                          perms.canPublishDrives && perms.canPublishDrivesDirectly !== false && (
                             <LoadingButton
                               className="btn btn-dark btn-xs"
                               disabled={publishingId !== null || openingEditorId !== null}
@@ -704,6 +842,54 @@ export default function YouthRepublicDrivesPage() {
           staffToken={staffToken}
           onSaved={load}
         />
+      )}
+
+      {/* Reject Drive Dialog */}
+      {rejectTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reject-drive-title"
+        >
+          <div className="panel w-full max-w-md p-6 space-y-4 bg-[var(--surface)]">
+            <h2 id="reject-drive-title" className="text-base font-semibold text-[var(--ink)]">
+              Reject &ldquo;{rejectTarget.name}&rdquo;?
+            </h2>
+            <p className="text-sm text-[var(--ink-2)]">
+              Optionally provide a reason so the submitter knows what to update before resubmitting.
+            </p>
+            <textarea
+              className="form-textarea w-full"
+              rows={3}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Optional reason for rejection…"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={reviewingId !== null}
+                onClick={() => {
+                  setRejectTarget(null);
+                  setRejectReason("");
+                }}
+              >
+                Cancel
+              </button>
+              <LoadingButton
+                className="btn btn-danger btn-sm"
+                disabled={reviewingId !== null}
+                loading={reviewingId === rejectTarget.id}
+                loadingText="Rejecting…"
+                onClick={() => void handleConfirmReject()}
+              >
+                Confirm Rejection
+              </LoadingButton>
+            </div>
+          </div>
+        </div>
       )}
     </div>
     </AccessDeniedGate>

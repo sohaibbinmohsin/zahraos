@@ -1,5 +1,6 @@
 import type { FormDefinition } from "./forms";
-import { youthRepublicCallBlocked } from "./impersonationPolicy";
+import { IMPERSONATION_HEADER, youthRepublicCallBlocked } from "./impersonationPolicy";
+import { readActiveImpersonationToken } from "./impersonationSession";
 
 // Most Youth Republic reads finish well under 8s. decide-application is
 // slower: Select writes participation, refreshes the volunteer index, and
@@ -184,6 +185,11 @@ export interface OpportunitySummary {
   deactivatedAt: string | null;
   impactStats?: Record<string, unknown> | null;
   coverImageUrl?: string | null;
+  submittedByStaffId?: string | null;
+  submittedAt?: string | null;
+  reviewedByStaffId?: string | null;
+  reviewedAt?: string | null;
+  rejectionReason?: string | null;
 }
 export interface ListOpportunitiesPayload {
   organizationId: string;
@@ -237,6 +243,11 @@ export interface OpportunityDetail {
   applicationForm: FormDefinition;
   impactStats?: Record<string, unknown> | null;
   coverImageUrl?: string | null;
+  submittedByStaffId?: string | null;
+  submittedAt?: string | null;
+  reviewedByStaffId?: string | null;
+  reviewedAt?: string | null;
+  rejectionReason?: string | null;
 }
 export function getOpportunityDetail(payload: { opportunityId: string }, staffToken: string) {
   return callYouthRepublicFunction<OpportunityDetail>("get-opportunity-detail", payload, staffToken);
@@ -598,4 +609,55 @@ export function bulkAssignHours(payload: BulkAssignHoursPayload, staffToken: str
 
 export function exportYouthRepublicCsv(payload: { organizationId: string; entity: "volunteers" | "applications" | "opportunities" | "activity_hours" }, staffToken: string) {
   return callYouthRepublicFunctionForCsv("export-csv", payload, staffToken);
+}
+
+export interface DriveApprovalPayload {
+  organizationId: string;
+  opportunityId: string;
+  decision: "approved" | "rejected";
+  rejectionReason?: string;
+}
+
+export interface DriveApprovalResponse {
+  opportunityId: string;
+  decision: "approved" | "rejected";
+  statusOverride: "open" | "rejected";
+}
+
+export async function driveApproval(
+  payload: DriveApprovalPayload,
+  accessToken: string,
+): Promise<DriveApprovalResponse> {
+  const baseUrl = process.env.NEXT_PUBLIC_FUNCTIONS_URL;
+  if (!baseUrl) {
+    throw new Error("NEXT_PUBLIC_FUNCTIONS_URL is not set");
+  }
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${accessToken}`,
+  };
+  const impersonation = readActiveImpersonationToken();
+  if (impersonation) headers[IMPERSONATION_HEADER] = impersonation;
+
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}/drive-approval`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    });
+  } catch (err) {
+    if (isYouthRepublicAbortError(err)) {
+      throw new YouthRepublicRequestTimeoutError();
+    }
+    throw err;
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error ?? "request_failed");
+  }
+  return data as DriveApprovalResponse;
 }

@@ -7,12 +7,15 @@ import {
   useOrgTier,
   useIsOrgAdminOrAbove,
 } from "@/components/shell/AppShell";
+import { deriveRoleTitleFromPermissions } from "@/lib/capabilityMap";
 
 export interface StaffPermissions {
   // Drive permissions
   canViewDrives: boolean;
   canCreateDrives: boolean;
   canPublishDrives: boolean;
+  canPublishDrivesDirectly?: boolean;
+  canReviewDrives?: boolean;
 
   // Applications / Triage
   canViewApplications: boolean;
@@ -180,11 +183,30 @@ export function useStaffPermissions(): StaffPermissions {
     permissions.includes("roles:write")
   );
 
+  const isImpersonating =
+    claims?.impersonating === true || claims?.writesBlocked === true;
+  const canPublishDrivesDirectly = Boolean(
+    !isImpersonating &&
+    activeAccess?.module === "youth-republic" &&
+    activeAccess.canPublishDrivesDirectly === true
+  );
+  const derivedRole = deriveRoleTitleFromPermissions(
+    permissions,
+    isChapterScoped,
+    scopedChapterIds?.length ?? 1
+  );
+  const canReviewDrives = Boolean(
+    !isImpersonating &&
+    (canPublishDrivesDirectly || derivedRole === "City Lead")
+  );
+
   return useMemo<StaffPermissions>(
     () => ({
       canViewDrives,
       canCreateDrives,
       canPublishDrives,
+      canPublishDrivesDirectly,
+      canReviewDrives,
       canViewApplications,
       canTriageApplications,
       canViewHours,
@@ -208,6 +230,8 @@ export function useStaffPermissions(): StaffPermissions {
       canViewDrives,
       canCreateDrives,
       canPublishDrives,
+      canPublishDrivesDirectly,
+      canReviewDrives,
       canViewApplications,
       canTriageApplications,
       canViewHours,
