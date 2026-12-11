@@ -711,6 +711,8 @@ function createRoleClaims(role: RoleDefinition): StaffTokenClaims {
         module: "youth-republic",
         permissions: role.permissions,
         chapterScopes: role.chapterScopes,
+        canPublishDrivesDirectly: role.isOrgAdminOrAbove || role.platformOwner,
+        canReviewDrives: role.isOrgAdminOrAbove || role.platformOwner || role.name === "City Lead",
       },
     ],
   };
@@ -1032,13 +1034,13 @@ describe("Comprehensive Roles & Permissions Automated Test Matrix", () => {
         expect(screen.getAllByRole("button", { name: "Edit" }).length).toBeGreaterThan(0);
       });
 
-      it("Chapter Lead sees Create Drive and Publish drive, but no governance actions", async () => {
+      it("Chapter Lead sees Create Drive, but Publish drive is hidden until approved", async () => {
         setupRoleEnvironment(ROLES.CHAPTER_LEAD);
         renderWithSwr(<YouthRepublicOpportunitiesPage />);
 
         await screen.findByText("Lahore Tree Drive");
         expect(screen.getByRole("button", { name: /Create Drive/i })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /Publish drive/i })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /Publish drive/i })).not.toBeInTheDocument();
       });
 
       it("Drive Coordinator sees Create Drive, but Publish drive is hidden", async () => {

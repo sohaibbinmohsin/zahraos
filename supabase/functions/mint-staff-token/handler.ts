@@ -1,5 +1,7 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { getNumericDate } from "https://deno.land/x/djwt@v3.0.2/mod.ts";
+import { canPublishDrivesDirectly } from "../../../lib/driveApproval.ts";
+import { MODULE_YOUTH_REPUBLIC } from "../../../lib/hoursApproval.ts";
 import { toReadOnlyModuleAccess } from "../../../lib/impersonationPolicy.ts";
 import { signStaffJwt } from "../_shared/staffJwt.ts";
 
@@ -8,6 +10,8 @@ interface ModuleAccessEntry {
   module: string;
   permissions: string[];
   chapter_scopes?: Record<string, string[]>;
+  can_publish_drives_directly?: boolean;
+  can_review_drives?: boolean;
 }
 
 export interface MintStaffTokenOptions {
@@ -112,9 +116,14 @@ export async function mintStaffToken(
     else if (row.chapter_id) cur.chapters.add(row.chapter_id);
   }
 
+  const moduleKeyCache = new Map<string, string>();
   async function moduleKeyFor(moduleId: string): Promise<string> {
+    const cached = moduleKeyCache.get(moduleId);
+    if (cached) return cached;
     const { data } = await supabase.from("modules").select("key").eq("id", moduleId).single();
-    return data!.key as string;
+    const key = data!.key as string;
+    moduleKeyCache.set(moduleId, key);
+    return key;
   }
 
   function addPermissions(organizationId: string, moduleKey: string, permissions: string[]) {
@@ -194,7 +203,43 @@ export async function mintStaffToken(
   });
 
   const readOnly = Boolean(options?.readOnly);
-  const moduleAccessOut = readOnly ? toReadOnlyModuleAccess(moduleAccess) : moduleAccess;
+  const rawModuleAccessOut = readOnly ? toReadOnlyModuleAccess(moduleAccess) : moduleAccess;
+  const moduleAccessOut = rawModuleAccessOut.map((entry) => {
+    if (entry.module !== MODULE_YOUTH_REPUBLIC) return entry;
+    if (readOnly) {
+      return { ...entry, can_publish_drives_directly: false, can_review_drives: false };
+    }
+    const orgTier = (orgRoleRows ?? []).find((r) => r.organization_id === entry.organization_id)?.org_tier ?? null;
+    const orgRoleNames = (assignmentRows ?? [])
+      .filter((r) => {
+        if (r.organization_id !== entry.organization_id) return false;
+        const roleName = roleNameMap.get(r.role_id);
+        return moduleKeyCache.get(r.module_id as string) === MODULE_YOUTH_REPUBLIC || roleName === "Super Admin";
+      })
+      .map((r) => roleNameMap.get(r.role_id))
+      .filter((name): name is string => Boolean(name));
+    const canPublish = canPublishDrivesDirectly({
+      email: null,
+      platformOwner: Boolean(platformOwner || staffRow?.platform_owner),
+      orgTier: (orgTier as string | null) ?? null,
+      roleNames: orgRoleNames,
+      hasYouthRepublicAccess: true,
+      volunteerId: null,
+      cityLeadCities: [],
+      chapterLeadChapters: [],
+    });
+    const canReview =
+      Boolean(platformOwner || staffRow?.platform_owner) ||
+      unconstrainedOrgIds.has(entry.organization_id) ||
+      orgRoleNames.includes("Super Admin") ||
+      orgRoleNames.includes("Org Admin") ||
+      orgRoleNames.includes("City Lead");
+    return {
+      ...entry,
+      can_publish_drives_directly: canPublish,
+      can_review_drives: canReview,
+    };
+  });
   const claims: Record<string, unknown> = {
     exp: getNumericDate(options?.ttlSeconds ?? 60 * 60),
     actor_type: options?.actorType ?? "staff",

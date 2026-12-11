@@ -13,6 +13,8 @@ export interface StaffPermissions {
   canViewDrives: boolean;
   canCreateDrives: boolean;
   canPublishDrives: boolean;
+  canPublishDrivesDirectly?: boolean;
+  canReviewDrives?: boolean;
 
   // Applications / Triage
   canViewApplications: boolean;
@@ -196,11 +198,29 @@ export function useStaffPermissions(): StaffPermissions {
     permissions.includes("roles:write")
   );
 
+  const isImpersonating =
+    claims?.impersonating === true || claims?.writesBlocked === true;
+  const canPublishDrivesDirectly = Boolean(
+    !isImpersonating &&
+    (isPlatformOwner ||
+      (activeAccess?.module === "youth-republic" &&
+        activeAccess.canPublishDrivesDirectly === true))
+  );
+  const canReviewDrives = Boolean(
+    !isImpersonating &&
+    (isPlatformOwner ||
+      (activeAccess?.module === "youth-republic" &&
+        (activeAccess.canReviewDrives === true ||
+          activeAccess.canPublishDrivesDirectly === true)))
+  );
+
   return useMemo<StaffPermissions>(
     () => ({
       canViewDrives,
       canCreateDrives,
       canPublishDrives,
+      canPublishDrivesDirectly,
+      canReviewDrives,
       canViewApplications,
       canTriageApplications,
       canViewHours,
@@ -225,6 +245,8 @@ export function useStaffPermissions(): StaffPermissions {
       canViewDrives,
       canCreateDrives,
       canPublishDrives,
+      canPublishDrivesDirectly,
+      canReviewDrives,
       canViewApplications,
       canTriageApplications,
       canViewHours,

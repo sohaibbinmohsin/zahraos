@@ -28,6 +28,7 @@ interface CreateOpportunityFormProps {
   staffToken: string;
   /** Platform session token — needed to call the platform `listChapters` function. */
   accessToken: string | null;
+  canPublishDrivesDirectly?: boolean;
   onCreated: () => void;
   onCancel?: () => void;
   initialOpportunity?: {
@@ -53,6 +54,8 @@ interface CreateOpportunityFormProps {
     computedStatus?: string;
     deactivatedAt?: string | null;
     coverImageUrl?: string | null;
+    rejectionReason?: string | null;
+    submittedByStaffId?: string | null;
   };
 }
 
@@ -128,6 +131,7 @@ export function CreateOpportunityForm({
   organizationId,
   staffToken,
   accessToken,
+  canPublishDrivesDirectly: canPublishDrivesDirectlyProp,
   onCreated,
   onCancel,
   initialOpportunity,
@@ -145,6 +149,15 @@ export function CreateOpportunityForm({
   const yrAccess = claims?.moduleAccess?.find(
     (m) => m.organizationId === organizationId && m.module === "youth-republic",
   );
+  const isImpersonating =
+    claims?.impersonating === true || claims?.writesBlocked === true;
+  const canPublishDirectly = isImpersonating
+    ? false
+    : canPublishDrivesDirectlyProp !== undefined
+      ? canPublishDrivesDirectlyProp
+      : yrAccess?.canPublishDrivesDirectly !== undefined
+        ? Boolean(yrAccess.canPublishDrivesDirectly)
+        : true;
   const rawWriteScopeChapters =
     yrAccess?.chapterScopes?.["opportunities:write"] ??
     yrAccess?.chapterScopes?.["opportunities:update"];
@@ -378,7 +391,12 @@ export function CreateOpportunityForm({
     setFields(updated);
   }
 
-  const isLive = Boolean(initialOpportunity?.id && initialOpportunity.computedStatus !== "draft");
+  const isLive = Boolean(
+    initialOpportunity?.id &&
+    initialOpportunity.computedStatus !== "draft" &&
+    initialOpportunity.computedStatus !== "pending_approval" &&
+    initialOpportunity.computedStatus !== "rejected"
+  );
 
   async function handleToggleArchive() {
     if (!initialOpportunity?.id || saveInFlightRef.current) return;
@@ -519,6 +537,17 @@ export function CreateOpportunityForm({
 
       const targetOpportunityId = initialOpportunity?.id ?? createdOpportunityIdRef.current;
       if (targetOpportunityId) {
+        const currentStatus = initialOpportunity?.computedStatus;
+        let statusOverride: "open" | "draft" | "pending_approval" | undefined;
+        if (isDraft) {
+          if (currentStatus === "pending_approval" || currentStatus === "rejected") {
+            statusOverride = "draft";
+          }
+        } else if (currentStatus === "draft" || currentStatus === "rejected") {
+          statusOverride = canPublishDirectly ? "open" : "pending_approval";
+        } else if (currentStatus === "pending_approval" && canPublishDirectly) {
+          statusOverride = "open";
+        }
         await updateOpportunity(
           {
             opportunityId: targetOpportunityId,
@@ -527,12 +556,18 @@ export function CreateOpportunityForm({
             chapterId: resolvedChapterId || null,
             type,
             coverImageUrl: coverImageUrl ?? null,
-            ...(initialOpportunity?.computedStatus === "draft" && !isDraft ? { statusOverride: "open" } : {}),
+            ...(statusOverride ? { statusOverride } : {}),
             ...common,
           },
           staffToken,
         );
-        showToast(isDraft ? "Drive draft updated." : "Drive updated successfully.");
+        showToast(
+          isDraft
+            ? "Drive draft updated."
+            : canPublishDirectly
+              ? "Drive updated successfully."
+              : "Drive submitted for approval.",
+        );
       } else {
         const payload: CreateOpportunityPayload = {
           organizationId,
@@ -542,7 +577,11 @@ export function CreateOpportunityForm({
           ...common,
           // Create in one atomic call (including draft status and cover image)
           // so a half-created drive never leaks or duplicates on retry.
-          ...(isDraft ? { statusOverride: "draft" } : {}),
+          ...(isDraft
+            ? { statusOverride: "draft" }
+            : !canPublishDirectly
+              ? { statusOverride: "pending_approval" }
+              : {}),
           ...(coverImageUrl ? { coverImageUrl } : {}),
         };
         const created = await createOpportunity(payload, staffToken);
@@ -550,7 +589,13 @@ export function CreateOpportunityForm({
           createdOpportunityIdRef.current = created.opportunityId;
           setCreatedOpportunityId(created.opportunityId);
         }
-        showToast(isDraft ? "Drive draft saved." : "Drive published to Noticeboard.");
+        showToast(
+          isDraft
+            ? "Drive draft saved."
+            : canPublishDirectly
+              ? "Drive published to Noticeboard."
+              : "Drive submitted for approval.",
+        );
       }
       onCreated();
     } catch (err) {
@@ -677,6 +722,21 @@ export function CreateOpportunityForm({
           <span>Live Volunteer Experience Preview</span>
         </button>
       </div>
+
+      {initialOpportunity?.computedStatus === "rejected" && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">
+          <p className="font-semibold">This drive was rejected</p>
+          {initialOpportunity.rejectionReason && (
+            <p className="mt-1">{initialOpportunity.rejectionReason}</p>
+          )}
+        </div>
+      )}
+
+      {isLive && !canPublishDirectly && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+          Saving changes to a live drive will move it to <strong>Pending Approval</strong> and temporarily hide it from volunteers until re-approved.
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 font-semibold">
@@ -981,9 +1041,9 @@ export function CreateOpportunityForm({
               onClick={() => handleSave(isLive ? false : true)}
               disabled={submitting}
               loading={busyAction === "save"}
-              loadingText="Saving…"
+              loadingText={isLive && !canPublishDirectly ? "Submitting…" : "Saving…"}
             >
-              {isLive ? "Update changes" : "Save draft"}
+              {isLive ? (canPublishDirectly ? "Update changes" : "Submit for Approval") : "Save draft"}
             </LoadingButton>
             <button
               type="button"
@@ -1174,7 +1234,11 @@ export function CreateOpportunityForm({
                 onClick={() => handleSave(isLive ? false : true)}
                 disabled={submitting}
               >
-                {submitting ? "Saving..." : isLive ? "Update changes" : "Save draft"}
+                {submitting
+                  ? (isLive && !canPublishDirectly ? "Submitting..." : "Saving...")
+                  : isLive
+                    ? (canPublishDirectly ? "Update changes" : "Submit for Approval")
+                    : "Save draft"}
               </button>
               <button
                 type="button"
@@ -1228,9 +1292,9 @@ export function CreateOpportunityForm({
               onClick={() => handleSave(false)}
               disabled={submitting}
               loading={busyAction === "save"}
-              loadingText="Publishing…"
+              loadingText={canPublishDirectly ? (isLive ? "Saving…" : "Publishing…") : "Submitting…"}
             >
-              {isLive ? "Update changes" : "Create drive"}
+              {canPublishDirectly ? (isLive ? "Save Changes" : "Publish") : "Submit for Approval"}
             </LoadingButton>
           </div>
         </div>

@@ -1095,4 +1095,349 @@ describe("YouthRepublicOpportunitiesPage", () => {
       expect(await screen.findByText("Could not copy the drive link.")).toBeInTheDocument();
     });
   });
+
+  describe("drive approval workflow", () => {
+    it("shows Submit for Approval (not Publish) and live-edit re-approval warning for non-direct roles", async () => {
+      vi.mocked(useStaffPermissions).mockReturnValue({
+        ...allPerms,
+        canPublishDrivesDirectly: false,
+        canReviewDrives: false,
+      });
+      vi.mocked(youthRepublicFunctions.getOpportunityDetail).mockResolvedValue({
+        id: "opp-1",
+        name: "Beach Cleanup",
+        description: "Clean the shore",
+        about: "Full details",
+        duties: ["Clean"],
+        eligibility: ["18+"],
+        whatToBring: ["Water"],
+        type: "environment",
+        chapterId: "ch-1",
+        location: "Karachi",
+        city: "Karachi",
+        venue: null,
+        isOnline: false,
+        applicationOpenAt: "2026-06-01T00:00:00.000Z",
+        applicationDeadline: "2026-06-15T00:00:00.000Z",
+        activityStartAt: "2026-06-20T00:00:00.000Z",
+        activityEndAt: null,
+        capacity: 20,
+        computedStatus: "open",
+        orgId: "org-1",
+        orgName: "Green Org",
+        orgAbout: null,
+        orgLogoUrl: null,
+        applicationForm: {
+          version: 1,
+          fields: [{ id: "q1", type: "short_text", label: "Why join?", required: true }],
+        },
+      });
+
+      const user = userEvent.setup();
+      renderDrives();
+      await screen.findByText("Beach Cleanup");
+
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      expect(await screen.findByText(/move it to/i)).toBeInTheDocument();
+      expect(screen.getByText(/temporarily hide it from volunteers until re-approved/i)).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /Live Volunteer Experience Preview/i }));
+      expect(screen.getByRole("button", { name: "Submit for Approval" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Save Changes" })).not.toBeInTheDocument();
+    });
+
+    it("renders Pending Approval and Rejected in STATUS_OPTIONS and on drive cards with rejectionReason", async () => {
+      vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+        opportunities: [
+          {
+            id: "opp-pend",
+            name: "Pending Drive",
+            orgName: "Green Org",
+            orgLogoUrl: null,
+            type: "community",
+            city: "Lahore",
+            online: false,
+            computedStatus: "pending_approval",
+            description: "Waiting",
+            capacity: 10,
+            filledCount: 0,
+            applicationDeadline: null,
+            activityStartAt: null,
+            activityEndAt: null,
+            deactivatedAt: null,
+            submittedByStaffId: "staff-2",
+          },
+          {
+            id: "opp-rej",
+            name: "Rejected Drive",
+            orgName: "Green Org",
+            orgLogoUrl: null,
+            type: "health",
+            city: "Karachi",
+            online: false,
+            computedStatus: "rejected",
+            description: "Needs fixes",
+            capacity: 10,
+            filledCount: 0,
+            applicationDeadline: null,
+            activityStartAt: null,
+            activityEndAt: null,
+            deactivatedAt: null,
+            submittedByStaffId: "staff-2",
+            rejectionReason: "Missing safety plan",
+          },
+        ],
+        total: 2,
+        facets: { cities: [], orgs: [] },
+      });
+
+      const user = userEvent.setup();
+      renderDrives();
+      await screen.findByText("Pending Drive");
+
+      expect(screen.getByText("Pending Approval")).toBeInTheDocument();
+      expect(screen.getByText("Rejected")).toBeInTheDocument();
+      expect(screen.getByText(/Missing safety plan/)).toBeInTheDocument();
+
+      const statusTrigger = screen.getByRole("combobox", { name: "Filter by status" });
+      await user.click(statusTrigger);
+      expect(await screen.findByRole("option", { name: "Pending Approval" })).toBeInTheDocument();
+      const rejectedOpt = await screen.findByRole("option", { name: "Rejected" });
+      await user.click(rejectedOpt);
+
+      expect(screen.queryByText("Pending Drive")).not.toBeInTheDocument();
+      expect(screen.getByText("Rejected Drive")).toBeInTheDocument();
+    });
+
+    it("shows Approve & Publish and Reject for eligible approvers and calls driveApproval, but hides them for submitter and Chapter Lead", async () => {
+      vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+        opportunities: [
+          {
+            id: "opp-pend-1",
+            name: "Chapter Pending Drive",
+            orgName: "Green Org",
+            orgLogoUrl: null,
+            type: "environment",
+            city: "Lahore",
+            online: false,
+            computedStatus: "pending_approval",
+            description: "Pending",
+            capacity: 10,
+            filledCount: 0,
+            applicationDeadline: null,
+            activityStartAt: null,
+            activityEndAt: null,
+            deactivatedAt: null,
+            submittedByStaffId: "staff-submitter",
+          },
+        ],
+        total: 1,
+        facets: { cities: [], orgs: [] },
+      });
+      vi.mocked(youthRepublicFunctions.driveApproval).mockResolvedValue({
+        opportunityId: "opp-pend-1",
+        decision: "approved",
+        statusOverride: "open",
+      });
+
+      // 1. Eligible approver
+      vi.mocked(useStaffPermissions).mockReturnValue({
+        ...allPerms,
+        canPublishDrivesDirectly: true,
+        canReviewDrives: true,
+      });
+      vi.spyOn(shell, "useStaffClaims").mockReturnValue({
+        actorType: "staff",
+        staffId: "staff-approver",
+        platformOwner: false,
+        canVerifyIdentity: false,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [],
+      });
+
+      const user = userEvent.setup();
+      const { unmount } = renderDrives();
+      await screen.findByText("Chapter Pending Drive");
+
+      await user.click(screen.getByRole("button", { name: "Approve & Publish" }));
+      await waitFor(() => {
+        expect(youthRepublicFunctions.driveApproval).toHaveBeenCalledWith(
+          { organizationId: "org-1", opportunityId: "opp-pend-1", decision: "approved" },
+          "platform-token",
+        );
+      });
+
+      await user.click(screen.getByRole("button", { name: "Reject" }));
+      const dialog = await screen.findByRole("dialog");
+      await user.type(within(dialog).getByRole("textbox"), "Incomplete details");
+      await user.click(within(dialog).getByRole("button", { name: /Confirm Rejection|Reject Drive/i }));
+      await waitFor(() => {
+        expect(youthRepublicFunctions.driveApproval).toHaveBeenCalledWith(
+          {
+            organizationId: "org-1",
+            opportunityId: "opp-pend-1",
+            decision: "rejected",
+            rejectionReason: "Incomplete details",
+          },
+          "platform-token",
+        );
+      });
+      unmount();
+
+      // 2. Original submitter cannot approve/reject own drive
+      vi.spyOn(shell, "useStaffClaims").mockReturnValue({
+        actorType: "staff",
+        staffId: "staff-submitter",
+        platformOwner: false,
+        canVerifyIdentity: false,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [],
+      });
+      const { unmount: unmount2 } = renderDrives();
+      await screen.findByText("Chapter Pending Drive");
+      expect(screen.queryByRole("button", { name: "Approve & Publish" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+      unmount2();
+
+      // 3. Chapter Lead (canReviewDrives: false) cannot approve/reject
+      vi.mocked(useStaffPermissions).mockReturnValue({
+        ...allPerms,
+        canPublishDrivesDirectly: false,
+        canReviewDrives: false,
+      });
+      vi.spyOn(shell, "useStaffClaims").mockReturnValue({
+        actorType: "staff",
+        staffId: "staff-chapter-lead",
+        platformOwner: false,
+        canVerifyIdentity: false,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [],
+      });
+      renderDrives();
+      await screen.findByText("Chapter Pending Drive");
+      expect(screen.queryByRole("button", { name: "Approve & Publish" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+    });
+
+    it("hides Edit on someone else's pending_approval drive for non-direct roles", async () => {
+      vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+        opportunities: [
+          {
+            id: "opp-pend-other",
+            name: "Other Lead Pending Drive",
+            orgName: "Green Org",
+            orgLogoUrl: null,
+            type: "community",
+            city: "Lahore",
+            online: false,
+            computedStatus: "pending_approval",
+            description: "Pending",
+            capacity: 10,
+            filledCount: 0,
+            applicationDeadline: null,
+            activityStartAt: null,
+            activityEndAt: null,
+            deactivatedAt: null,
+            submittedByStaffId: "staff-other",
+          },
+        ],
+        total: 1,
+        facets: { cities: [], orgs: [] },
+      });
+      vi.mocked(useStaffPermissions).mockReturnValue({
+        ...allPerms,
+        canPublishDrivesDirectly: false,
+        canReviewDrives: false,
+      });
+      vi.spyOn(shell, "useStaffClaims").mockReturnValue({
+        actorType: "staff",
+        staffId: "staff-me",
+        platformOwner: false,
+        canVerifyIdentity: false,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [],
+      });
+
+      renderDrives();
+      await screen.findByText("Other Lead Pending Drive");
+      expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("useStaffPermissions drive approval flags", () => {
+    it("grants canPublishDrivesDirectly and canReviewDrives to Platform Owner even when activeAccess is null", async () => {
+      const { renderHook } = await import("@testing-library/react");
+      const { useStaffPermissions: realUseStaffPermissions } = await vi.importActual<
+        typeof import("@/components/shell/useStaffPermissions")
+      >("@/components/shell/useStaffPermissions");
+
+      vi.spyOn(shell, "useStaffClaims").mockReturnValue({
+        actorType: "staff",
+        staffId: "staff-owner",
+        platformOwner: true,
+        canVerifyIdentity: true,
+        orgRoles: [],
+        moduleAccess: [],
+      });
+      vi.spyOn(shell, "useSelectedOrg").mockReturnValue("org-1");
+
+      const { result } = renderHook(() => realUseStaffPermissions());
+      expect(result.current.canPublishDrivesDirectly).toBe(true);
+      expect(result.current.canReviewDrives).toBe(true);
+    });
+
+    it("reads canReviewDrives from moduleAccess for single-chapter City Lead (true) and Chapter Lead (false)", async () => {
+      const { renderHook } = await import("@testing-library/react");
+      const { useStaffPermissions: realUseStaffPermissions } = await vi.importActual<
+        typeof import("@/components/shell/useStaffPermissions")
+      >("@/components/shell/useStaffPermissions");
+
+      vi.spyOn(shell, "useSelectedOrg").mockReturnValue("org-1");
+
+      // Single-chapter City Lead
+      vi.spyOn(shell, "useStaffClaims").mockReturnValue({
+        actorType: "staff",
+        staffId: "staff-city",
+        platformOwner: false,
+        canVerifyIdentity: false,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [
+          {
+            organizationId: "org-1",
+            module: "youth-republic",
+            permissions: ["opportunities:read", "opportunities:write"],
+            chapterScopes: { "opportunities:write": ["ch-lhr"] },
+            canPublishDrivesDirectly: false,
+            canReviewDrives: true,
+          },
+        ],
+      });
+      const cityResult = renderHook(() => realUseStaffPermissions()).result;
+      expect(cityResult.current.canPublishDrivesDirectly).toBe(false);
+      expect(cityResult.current.canReviewDrives).toBe(true);
+
+      // Chapter Lead
+      vi.spyOn(shell, "useStaffClaims").mockReturnValue({
+        actorType: "staff",
+        staffId: "staff-chapter",
+        platformOwner: false,
+        canVerifyIdentity: false,
+        orgRoles: [{ organizationId: "org-1" }],
+        moduleAccess: [
+          {
+            organizationId: "org-1",
+            module: "youth-republic",
+            permissions: ["opportunities:read", "opportunities:write"],
+            chapterScopes: { "opportunities:write": ["ch-lhr"] },
+            canPublishDrivesDirectly: false,
+            canReviewDrives: false,
+          },
+        ],
+      });
+      const chapterResult = renderHook(() => realUseStaffPermissions()).result;
+      expect(chapterResult.current.canPublishDrivesDirectly).toBe(false);
+      expect(chapterResult.current.canReviewDrives).toBe(false);
+    });
+  });
 });
