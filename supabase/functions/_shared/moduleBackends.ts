@@ -40,3 +40,37 @@ export async function pushOrganizationSync(
     }),
   });
 }
+
+export async function pushChapterSync(
+  moduleKey: string,
+  staffToken: string,
+  chapter: {
+    id: string;
+    organizationId: string;
+    name: string;
+    city?: string | null;
+    status?: "active" | "inactive";
+    logoUrl?: string | null;
+    about?: string | null;
+  },
+): Promise<void> {
+  const baseUrl = functionsUrlForModule(moduleKey);
+  if (!baseUrl) return;
+
+  await fetch(`${baseUrl}/sync-chapter`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${staffToken}`,
+    },
+    body: JSON.stringify({
+      chapterId: chapter.id,
+      organizationId: chapter.organizationId,
+      name: chapter.name,
+      city: chapter.city ?? null,
+      status: chapter.status ?? "active",
+      logoUrl: chapter.logoUrl ?? null,
+      about: chapter.about ?? null,
+    }),
+  });
+}

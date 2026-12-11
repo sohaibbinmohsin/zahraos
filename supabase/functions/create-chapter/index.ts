@@ -3,6 +3,8 @@ import { verifyPlatformStaffSession } from "../_shared/verifyPlatformStaffSessio
 
 import { rejectImpersonatedWrite } from "../_shared/impersonationGuard.ts";
 import { corsHeaders, corsPreflightResponse } from "../_shared/cors.ts";
+import { pushChapterSync } from "../_shared/moduleBackends.ts";
+import { mintStaffToken } from "../mint-staff-token/handler.ts";
 import { createChapter } from "./handler.ts";
 
 export async function handleRequest(req: Request): Promise<Response> {
@@ -15,6 +17,20 @@ export async function handleRequest(req: Request): Promise<Response> {
     await rejectImpersonatedWrite(supabase, staffId, req);
     const input = await req.json();
     const result = await createChapter(supabase, staffId, platformOwner, input);
+
+    try {
+      const syncToken = await mintStaffToken(supabase, staffId, true);
+      await pushChapterSync("youth-republic", syncToken, {
+        id: result.chapterId,
+        organizationId: input.organizationId,
+        name: input.name,
+        city: input.city ?? null,
+        status: "active",
+      });
+    } catch (syncErr) {
+      console.error("Failed to sync created chapter to Youth Republic:", syncErr);
+    }
+
     return new Response(JSON.stringify(result), {
       status: 201,
       headers: { "Content-Type": "application/json", ...corsHeaders },

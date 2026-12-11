@@ -13,7 +13,7 @@ type Badges = { applications: number; hours: number };
 type TabMetaItem = {
   href: string;
   label: string;
-  permission: keyof StaffPermissions;
+  allow: (perms: StaffPermissions) => boolean;
   icon: React.ReactNode;
   key: "applications" | "hours" | null;
 };
@@ -22,7 +22,7 @@ const TAB_META: TabMetaItem[] = [
   {
     href: "/youth-republic/dashboard",
     label: "Dashboard",
-    permission: "canAccessDashboard",
+    allow: (p) => Boolean(p.canAccessDashboard),
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <rect x="3" y="3" width="7" height="7" />
@@ -36,7 +36,7 @@ const TAB_META: TabMetaItem[] = [
   {
     href: "/youth-republic/drives",
     label: "Drives",
-    permission: "canViewDrives",
+    allow: (p) => Boolean(p.canViewDrives),
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -48,7 +48,7 @@ const TAB_META: TabMetaItem[] = [
   {
     href: "/youth-republic/applications",
     label: "Applications",
-    permission: "canViewApplications",
+    allow: (p) => Boolean(p.canViewApplications),
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -60,7 +60,7 @@ const TAB_META: TabMetaItem[] = [
   {
     href: "/youth-republic/hours",
     label: "Hours",
-    permission: "canViewHours",
+    allow: (p) => Boolean(p.canViewHours),
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <circle cx="12" cy="12" r="10" />
@@ -72,7 +72,7 @@ const TAB_META: TabMetaItem[] = [
   {
     href: "/youth-republic/volunteers",
     label: "Volunteers",
-    permission: "canViewVolunteers",
+    allow: (p) => Boolean(p.canViewVolunteers),
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
@@ -85,8 +85,8 @@ const TAB_META: TabMetaItem[] = [
   },
   {
     href: "/youth-republic/identity",
-    label: "Identity verification",
-    permission: "canVerifyIdentity",
+    label: "Identity Verification",
+    allow: (p) => Boolean(p.canVerifyIdentity || p.canVerifyIdentityPhysical),
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -108,7 +108,7 @@ export function YouthRepublicModuleFrame({ children }: { children: React.ReactNo
   const [badges, setBadges] = useState<Badges | null>(null);
   const { wrapRef, onTabClick } = useCenterActiveTab(pathname);
 
-  const visibleTabs = TAB_META.filter((tab) => Boolean(perms[tab.permission]));
+  const visibleTabs = TAB_META.filter((tab) => tab.allow(perms));
 
   useEffect(() => {
     let cancelled = false;

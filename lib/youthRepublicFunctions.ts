@@ -432,25 +432,56 @@ export function updateOpportunityForm(payload: UpdateOpportunityFormPayload, sta
   return callYouthRepublicFunction<{ ok: true }>("update-opportunity-form", payload, staffToken);
 }
 
-// Central identity-review action — gated by the caller's can_verify_identity
-// claim, not a per-org permission. `reason` is required by the handler when
-// decision is "reject".
+// Online identity review is gated by can_verify_identity; physical (in-person)
+// verification is approve-only and also permitted for staff holding
+// identity:verify_physical in the youth-republic module.
 export interface VerifyVolunteerPayload {
   volunteerId: string;
   decision: "verify" | "reject";
   reason?: string;
+  method?: "online" | "physical";
+  organizationId?: string;
 }
 export interface VerifyVolunteerResult {
   status: VolunteerIdentityStatus;
   /**
-   * Reject only. False when the identity document could not be deleted.
-   * The volunteer is still rejected. Calling reject again retries cleanup.
-   * Approve omits this field.
+   * Returned on reject and on physical verification (which purges any pending
+   * uploaded identity document). False when the document could not be deleted.
    */
   identityDocumentRemoved?: boolean;
 }
 export function verifyVolunteer(payload: VerifyVolunteerPayload, staffToken: string) {
   return callYouthRepublicFunction<VerifyVolunteerResult>("verify-volunteer", payload, staffToken);
+}
+
+export interface VerificationLookupVolunteer {
+  id: string;
+  volunteerCode: string;
+  fullName: string;
+  dob: string;
+  idDocType: string | null;
+  idDocNumber: string | null;
+  city: string;
+  institution: string;
+  status: VolunteerIdentityStatus;
+  physicalVerificationRequested?: boolean;
+}
+export interface LookupVolunteerForVerificationPayload {
+  organizationId?: string;
+  query: string;
+}
+export interface LookupVolunteerForVerificationResponse {
+  volunteer: VerificationLookupVolunteer | null;
+}
+export function lookupVolunteerForVerification(
+  payload: LookupVolunteerForVerificationPayload,
+  staffToken: string,
+) {
+  return callYouthRepublicFunction<LookupVolunteerForVerificationResponse>(
+    "lookup-volunteer-for-verification",
+    payload,
+    staffToken,
+  );
 }
 
 export interface PendingVolunteer {
@@ -465,6 +496,7 @@ export interface PendingVolunteer {
   institutionBranch?: string | null;
   submittedAt: string;
   idDocAttachmentId: string | null;
+  physicalVerificationRequested?: boolean;
 }
 export interface ListPendingVolunteersPayload {
   limit?: number;

@@ -661,12 +661,13 @@ export function AppShell({
   const displayName = fullName || (isMaseehaModule ? "Saving 9 Admin" : null);
 
   const initials = displayName
-    ? displayName
-        .split(" ")
-        .map((p) => p[0])
-        .join("")
-        .toUpperCase()
-        .slice(0, 2)
+    ? (() => {
+        const parts = displayName.trim().split(/\s+/).filter(Boolean);
+        if (parts.length >= 2) {
+          return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+        }
+        return (parts[0]?.slice(0, 2) ?? "S9").toUpperCase();
+      })()
     : "S9";
 
   const isAuthPage = pathname === "/login" || pathname === "/set-password";
@@ -977,7 +978,8 @@ function AppShellContent({
     perms.canViewApplications ||
     perms.canViewHours ||
     perms.canViewVolunteers ||
-    perms.canVerifyIdentity;
+    perms.canVerifyIdentity ||
+    Boolean(perms.canVerifyIdentityPhysical);
   const showGovernanceNav =
     perms.canManageTeam ||
     perms.canViewOrganization ||
@@ -1352,11 +1354,11 @@ function AppShellContent({
                     </Link>
                   )}
 
-                  {perms.canVerifyIdentity && (
+                  {(perms.canVerifyIdentity || perms.canVerifyIdentityPhysical) && (
                     <Link
                       href="/youth-republic/identity"
                       prefetch={false}
-                      aria-label="Identity verification"
+                      aria-label="Identity Verification"
                       className={`sidebar-nav-item ${pathname?.startsWith("/youth-republic/identity") ? "active" : ""}`}
                       onClick={() => setMobileSidebarOpen(false)}
                     >
@@ -1367,7 +1369,7 @@ function AppShellContent({
                         <path d="M15 12h3" />
                         <path d="M7 16h10" />
                       </svg>
-                      <span className="nav-label">Identity verification</span>
+                      <span className="nav-label">Identity Verification</span>
                     </Link>
                   )}
                 </>
@@ -1566,7 +1568,8 @@ function AppShellContent({
                               perms.canViewApplications ||
                               perms.canViewHours ||
                               perms.canViewVolunteers ||
-                              perms.canVerifyIdentity
+                              perms.canVerifyIdentity ||
+                              perms.canVerifyIdentityPhysical
                             ))
                         ? "Team & Governance"
                         : "Youth Republic"}

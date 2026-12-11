@@ -20,16 +20,16 @@ Deno.test("drive read_only is opportunities:read and write-only still counts as 
 
 Deno.test("permissionKeysToGrid is the inverse and defaults missing to restricted", () => {
   assertEquals(permissionKeysToGrid(["applications:read", "hours:read"]), {
-    drive: "restricted", publish: "restricted", triage: "read_only", hours: "read_only", team: "restricted",
+    drive: "restricted", publish: "restricted", triage: "read_only", hours: "read_only", identity_verification: "restricted", team: "restricted",
   });
-  assertEquals(permissionKeysToGrid(["opportunities:write", "noticeboard:write", "applications:update", "applications:read", "hours:update", "hours:read", "team:write"]), {
-    drive: "granted", publish: "granted", triage: "granted", hours: "granted", team: "granted",
+  assertEquals(permissionKeysToGrid(["opportunities:write", "noticeboard:write", "applications:update", "applications:read", "hours:update", "hours:read", "identity:verify_physical", "team:write"]), {
+    drive: "granted", publish: "granted", triage: "granted", hours: "granted", identity_verification: "granted", team: "granted",
   });
 });
 
 Deno.test("round-trips", () => {
   const grid: CapabilityGrid = {
-    drive: "granted", publish: "granted", triage: "read_only", hours: "restricted", team: "restricted",
+    drive: "granted", publish: "granted", triage: "read_only", hours: "restricted", identity_verification: "granted", team: "restricted",
   };
   assertEquals(permissionKeysToGrid(gridToPermissionKeys(grid)), grid);
 });

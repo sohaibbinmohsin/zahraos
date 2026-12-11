@@ -1,17 +1,18 @@
-export type CapabilityKey = "drive" | "publish" | "triage" | "hours" | "team";
+export type CapabilityKey = "drive" | "publish" | "triage" | "hours" | "identity_verification" | "team";
 export type CapabilityLevel = "granted" | "read_only" | "restricted";
-export type CapabilityGrid = Record<CapabilityKey, CapabilityLevel>;
+export type CapabilityGrid = Partial<Record<CapabilityKey, CapabilityLevel>>;
 
-export const CAPABILITY_KEYS: CapabilityKey[] = ["drive", "publish", "triage", "hours", "team"];
+export const CAPABILITY_KEYS: CapabilityKey[] = ["drive", "publish", "triage", "hours", "identity_verification", "team"];
 
 const RULES: Record<CapabilityKey, { granted: string[]; read_only: string[] }> = {
   // Drive granted includes update and read so custom roles can edit drives they
   // create and view-as retains the Drives page.
-  drive:   { granted: ["opportunities:write", "opportunities:update", "opportunities:read"], read_only: ["opportunities:read"] },
-  publish: { granted: ["noticeboard:write"],                                                 read_only: [] },
-  triage:  { granted: ["applications:update", "applications:read"],                          read_only: ["applications:read"] },
-  hours:   { granted: ["hours:update", "hours:write", "hours:read"],                         read_only: ["hours:read"] },
-  team:    { granted: ["team:write"],                                                        read_only: [] },
+  drive:                 { granted: ["opportunities:write", "opportunities:update", "opportunities:read"], read_only: ["opportunities:read"] },
+  publish:               { granted: ["noticeboard:write"],                                                 read_only: [] },
+  triage:                { granted: ["applications:update", "applications:read"],                          read_only: ["applications:read"] },
+  hours:                 { granted: ["hours:update", "hours:write", "hours:read"],                         read_only: ["hours:read"] },
+  identity_verification: { granted: ["identity:verify_physical"],                                          read_only: [] },
+  team:                  { granted: ["team:write"],                                                        read_only: [] },
 };
 
 export function gridToPermissionKeys(grid: CapabilityGrid): string[] {
