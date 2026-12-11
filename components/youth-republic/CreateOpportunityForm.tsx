@@ -1041,9 +1041,9 @@ export function CreateOpportunityForm({
               onClick={() => handleSave(isLive ? false : true)}
               disabled={submitting}
               loading={busyAction === "save"}
-              loadingText="Saving…"
+              loadingText={isLive && !canPublishDirectly ? "Submitting…" : "Saving…"}
             >
-              {isLive ? "Update changes" : "Save draft"}
+              {isLive ? (canPublishDirectly ? "Update changes" : "Submit for Approval") : "Save draft"}
             </LoadingButton>
             <button
               type="button"
@@ -1234,7 +1234,11 @@ export function CreateOpportunityForm({
                 onClick={() => handleSave(isLive ? false : true)}
                 disabled={submitting}
               >
-                {submitting ? "Saving..." : isLive ? "Update changes" : "Save draft"}
+                {submitting
+                  ? (isLive && !canPublishDirectly ? "Submitting..." : "Saving...")
+                  : isLive
+                    ? (canPublishDirectly ? "Update changes" : "Submit for Approval")
+                    : "Save draft"}
               </button>
               <button
                 type="button"

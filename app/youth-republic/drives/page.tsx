@@ -825,7 +825,9 @@ export default function YouthRepublicDrivesPage() {
           <p className="text-sm text-[var(--ink-2)]">
             {opportunities.length === 0
               ? perms.canCreateDrives
-                ? "No drives yet. Use “Create Drive” to add one — it will appear on the volunteer noticeboard immediately."
+                ? perms.canPublishDrivesDirectly === false
+                  ? "No drives yet. Use “Create Drive” to draft one and submit it for approval."
+                  : "No drives yet. Use “Create Drive” to add one — it will appear on the volunteer noticeboard immediately."
                 : "No drives yet."
               : "No drives match the selected status filter."}
           </p>
