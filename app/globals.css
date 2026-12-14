@@ -1228,6 +1228,9 @@ h1, h2, h3, h4, h5, h6 {
 /* Completed drives — distinct from open/closed. */
 .badge-comp { background: #F2ECFB; color: #5B21B6; border-color: #DFD1F3; }
 
+/* Pending approval drives — cool indigo so it stays distinct from the warm orange Community pill. */
+.badge-approval { background: #EEF2FF; color: #3730A3; border-color: #C7D2FE; }
+
 /* Draft drives — not yet published, dashed to read as "unfinished". */
 .badge-draft {
   background: repeating-linear-gradient(-45deg, #FBFAF4, #FBFAF4 6px, #F4F1E4 6px, #F4F1E4 12px);

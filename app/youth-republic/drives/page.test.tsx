@@ -1226,6 +1226,7 @@ describe("YouthRepublicOpportunitiesPage", () => {
       await screen.findByText("Pending Drive");
 
       expect(screen.getByText("Pending Approval")).toBeInTheDocument();
+      expect(screen.getByText("Pending Approval")).toHaveClass("badge-approval");
       expect(screen.getByText("Rejected")).toBeInTheDocument();
       expect(screen.getByText(/Missing safety plan/)).toBeInTheDocument();
 
@@ -1237,6 +1238,79 @@ describe("YouthRepublicOpportunitiesPage", () => {
 
       expect(screen.queryByText("Pending Drive")).not.toBeInTheDocument();
       expect(screen.getByText("Rejected Drive")).toBeInTheDocument();
+    });
+
+    it("renders non-archived pending_approval drives first even before open drives", async () => {
+      vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+        opportunities: [
+          {
+            id: "opp-open",
+            name: "Open Drive First In Response",
+            orgName: "Green Org",
+            orgLogoUrl: null,
+            type: "education",
+            city: "Lahore",
+            online: false,
+            computedStatus: "open",
+            description: "Open",
+            capacity: 10,
+            filledCount: 0,
+            applicationDeadline: null,
+            activityStartAt: null,
+            activityEndAt: null,
+            deactivatedAt: null,
+          },
+          {
+            id: "opp-pend-archived",
+            name: "Archived Pending Drive",
+            orgName: "Green Org",
+            orgLogoUrl: null,
+            type: "community",
+            city: "Lahore",
+            online: false,
+            computedStatus: "pending_approval",
+            description: "Archived",
+            capacity: 10,
+            filledCount: 0,
+            applicationDeadline: null,
+            activityStartAt: null,
+            activityEndAt: null,
+            deactivatedAt: "2026-01-01T00:00:00Z",
+          },
+          {
+            id: "opp-pend",
+            name: "Pending Approval Drive",
+            orgName: "Green Org",
+            orgLogoUrl: null,
+            type: "community",
+            city: "Lahore",
+            online: false,
+            computedStatus: "pending_approval",
+            description: "Pending",
+            capacity: 10,
+            filledCount: 0,
+            applicationDeadline: null,
+            activityStartAt: null,
+            activityEndAt: null,
+            deactivatedAt: null,
+            submittedByStaffId: "staff-2",
+          },
+        ],
+        total: 3,
+        facets: { cities: [], orgs: [] },
+      });
+
+      const { container } = renderDrives();
+      await screen.findByText("Pending Approval Drive");
+
+      const titles = Array.from(container.querySelectorAll(".opp-title-text")).map((el) =>
+        el.textContent?.trim(),
+      );
+      expect(titles).toEqual([
+        "Pending Approval Drive",
+        "Open Drive First In Response",
+        "Archived Pending Drive",
+      ]);
     });
 
     it("shows Approve & Publish and Reject for eligible approvers and calls driveApproval, but hides them for submitter and Chapter Lead", async () => {
