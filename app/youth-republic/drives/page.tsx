@@ -80,7 +80,7 @@ function cardStatus(
 ): { pill: { label: string; cls: string }; running: boolean } {
   if (archived) return { pill: { label: "Archived", cls: "badge-neu" }, running: false };
   if (opp.computedStatus === "draft") return { pill: { label: "Draft", cls: "badge-draft" }, running: false };
-  if (opp.computedStatus === "pending_approval") return { pill: { label: "Pending Approval", cls: "badge-pend" }, running: false };
+  if (opp.computedStatus === "pending_approval") return { pill: { label: "Pending Approval", cls: "badge-approval" }, running: false };
   if (opp.computedStatus === "rejected") return { pill: { label: "Rejected", cls: "badge-neg" }, running: false };
 
   const deadlinePassed = opp.applicationDeadline
@@ -516,6 +516,12 @@ export default function YouthRepublicDrivesPage() {
     return opp.computedStatus === statusFilter;
   });
 
+  const sortedOpportunities = [...filteredOpportunities].sort((a, b) => {
+    const aPending = !a.deactivatedAt && a.computedStatus === "pending_approval" ? 0 : 1;
+    const bPending = !b.deactivatedAt && b.computedStatus === "pending_approval" ? 0 : 1;
+    return aPending - bPending;
+  });
+
   return (
     <AccessDeniedGate
       allowed={perms.canViewDrives}
@@ -555,7 +561,7 @@ export default function YouthRepublicDrivesPage() {
         <CardGridSkeleton header={false} />
       ) : (
         <div className="opp-grid">
-          {filteredOpportunities.map((opp) => {
+          {sortedOpportunities.map((opp) => {
             const dateRange = fmtDateRange(opp.activityStartAt, opp.activityEndAt);
             const deadlineLabel = formatPktDeadline(opp.applicationDeadline);
             const archived = Boolean(opp.deactivatedAt);
