@@ -701,7 +701,6 @@ describe("YouthRepublicApplicationsPage", () => {
 
     vi.mocked(youthRepublicFunctions.getOpportunityDetail).mockResolvedValue({
       id: "opp-1",
-      organizationId: "org-1",
       name: "Beach Cleanup",
       type: "environment",
       isOnline: false,
@@ -724,7 +723,7 @@ describe("YouthRepublicApplicationsPage", () => {
           },
         ],
       },
-    });
+    } as never);
 
     const user = userEvent.setup();
     renderWithSwr(<YouthRepublicApplicationsPage />);
