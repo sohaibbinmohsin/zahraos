@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CreateOpportunityForm } from "./CreateOpportunityForm";
@@ -887,5 +887,108 @@ describe("CreateOpportunityForm", () => {
         "staff-jwt",
       );
     });
+  });
+
+  it("defaults a new deadline to 11:59 PM PKT and saves that instant", async () => {
+    vi.mocked(youthRepublicFunctions.createOpportunity).mockResolvedValue({ opportunityId: "opp-pkt" });
+    const user = userEvent.setup();
+    render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={vi.fn()} />);
+
+    expect(screen.getByLabelText("Deadline time")).toHaveValue("23:59");
+    expect(screen.getByText(/Pakistan time \(PKT, UTC\+5\)/)).toBeInTheDocument();
+    expect(screen.getByText("PKT")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Name"), "Soulfest Stall");
+    await user.type(screen.getByLabelText("Application Deadline"), "2026-12-14");
+    expect(screen.getByText("Closes 14 Dec 2026, 11:59 PM PKT.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({ applicationDeadline: "2026-12-14T18:59:00.000Z" }),
+        "staff-jwt",
+      );
+    });
+  });
+
+  it("saves a chosen deadline time as Pakistan time", async () => {
+    vi.mocked(youthRepublicFunctions.createOpportunity).mockResolvedValue({ opportunityId: "opp-pkt-time" });
+    const user = userEvent.setup();
+    render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("Name"), "Morning Close");
+    await user.type(screen.getByLabelText("Application Deadline"), "2026-12-14");
+    fireEvent.change(screen.getByLabelText("Deadline time"), { target: { value: "09:30" } });
+    expect(screen.getByText("Closes 14 Dec 2026, 9:30 AM PKT.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({ applicationDeadline: "2026-12-14T04:30:00.000Z" }),
+        "staff-jwt",
+      );
+    });
+  });
+
+  it("shows a stored deadline in PKT when editing, including a midnight UTC value", async () => {
+    vi.mocked(youthRepublicFunctions.updateOpportunity).mockResolvedValue({ opportunityId: "opp-edit" });
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <CreateOpportunityForm
+        organizationId="org-1"
+        staffToken="staff-jwt"
+        accessToken={null}
+        onCreated={vi.fn()}
+        initialOpportunity={{
+          id: "opp-edit",
+          name: "End of day",
+          type: "community",
+          computedStatus: "open",
+          applicationDeadline: "2026-12-14T18:59:00.000Z",
+        }}
+      />,
+    );
+
+    expect(screen.getByLabelText("Application Deadline")).toHaveValue("2026-12-14");
+    expect(screen.getByLabelText("Deadline time")).toHaveValue("23:59");
+    expect(screen.getByText("Closes 14 Dec 2026, 11:59 PM PKT.")).toBeInTheDocument();
+    unmount();
+
+    render(
+      <CreateOpportunityForm
+        organizationId="org-1"
+        staffToken="staff-jwt"
+        accessToken={null}
+        onCreated={vi.fn()}
+        initialOpportunity={{
+          id: "opp-utc",
+          name: "Midnight UTC",
+          type: "community",
+          computedStatus: "open",
+          applicationDeadline: "2026-12-14T00:00:00.000Z",
+        }}
+      />,
+    );
+
+    expect(screen.getByLabelText("Application Deadline")).toHaveValue("2026-12-14");
+    expect(screen.getByLabelText("Deadline time")).toHaveValue("05:00");
+    expect(screen.getByText("Closes 14 Dec 2026, 5:00 AM PKT.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Update changes" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.updateOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({ applicationDeadline: "2026-12-14T00:00:00.000Z" }),
+        "staff-jwt",
+      );
+    });
+  });
+
+  it("shows the PKT deadline on the volunteer preview", async () => {
+    const user = userEvent.setup();
+    render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={vi.fn()} />);
+    await fillStep1(user);
+    await user.click(screen.getByRole("button", { name: /Proceed to Application Form Builder/i }));
+    await user.click(screen.getByRole("button", { name: /Preview Live Volunteer Experience/i }));
+    expect(screen.getByText("1 Jun 2026, 11:59 PM PKT")).toBeInTheDocument();
   });
 });

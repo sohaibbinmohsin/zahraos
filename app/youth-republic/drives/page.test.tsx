@@ -119,6 +119,34 @@ describe("YouthRepublicOpportunitiesPage", () => {
     expect(await screen.findByText("Beach Cleanup")).toBeInTheDocument();
     expect(screen.getAllByText("Open").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Environment").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Apply by/)).not.toBeInTheDocument();
+  });
+
+  it("shows the application deadline with the time and PKT on the drive card", async () => {
+    vi.mocked(youthRepublicFunctions.listOpportunities).mockResolvedValue({
+      opportunities: [{
+        id: "opp-pkt",
+        name: "Soulfest Stall",
+        orgName: "Rizq",
+        orgLogoUrl: null,
+        type: "community",
+        city: "Karachi",
+        online: false,
+        computedStatus: "open",
+        description: "Community stall",
+        capacity: 20,
+        filledCount: 1,
+        applicationDeadline: "2026-12-14T18:59:00.000Z",
+        activityStartAt: "2026-12-20T00:00:00.000Z",
+        activityEndAt: null,
+        deactivatedAt: null,
+      }],
+      total: 1,
+      facets: { cities: [], orgs: [] },
+    });
+
+    renderWithSwr(<YouthRepublicOpportunitiesPage />);
+    expect(await screen.findByText("Apply by 14 Dec 2026, 11:59 PM PKT")).toBeInTheDocument();
   });
 
   it("refreshes the list after a new opportunity is created", async () => {
