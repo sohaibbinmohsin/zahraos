@@ -579,6 +579,8 @@ function ApplicationsContent() {
         onClose={() => setSelectedApp(null)}
         onDecide={handleDecide}
         canTriage={perms.canTriageApplications}
+        organizationId={organizationId}
+        staffToken={staffToken}
       />
       <ApplicationAnswerFilterDrawer
         isOpen={answerFilterOpen && driveSelected}

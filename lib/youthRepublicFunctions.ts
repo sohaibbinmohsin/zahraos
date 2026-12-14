@@ -111,7 +111,20 @@ export type VolunteerIdentityStatus =
   | "inactive"
   | "rejected";
 
-export interface VolunteerSummary {
+export interface VolunteerProfileFields {
+  dob?: string | null;
+  gender?: string | null;
+  idDocType?: string | null;
+  idDocNumber?: string | null;
+  degreeProgram?: string | null;
+  emergencyContact?: { name: string; phone: string } | null;
+  guardianName?: string | null;
+  guardianContact?: string | null;
+  profilePictureUrl?: string | null;
+  chapterName?: string | null;
+}
+
+export interface VolunteerSummary extends VolunteerProfileFields {
   id: string;
   volunteerCode: string;
   fullName: string;
@@ -277,7 +290,7 @@ export function listParticipationForOpportunity(
   return callYouthRepublicFunction<ParticipationForOpportunityResponse>("list-participation-for-opportunity", payload, staffToken);
 }
 
-export interface ApplicationListRow {
+export interface ApplicationListRow extends VolunteerProfileFields {
   id: string;
   volunteerId: string;
   volunteerCode?: string | null;
@@ -293,6 +306,10 @@ export interface ApplicationListRow {
   volunteerStatus?: VolunteerIdentityStatus | null;
   /** volunteers.id_doc_type: cnic | b_form | passport. */
   idDocType?: string | null;
+  volunteerCity?: string | null;
+  volunteerProvince?: string | null;
+  volunteerInstitution?: string | null;
+  volunteerInstitutionBranch?: string | null;
   answers: Record<string, unknown>;
   formSnapshot: unknown;
   attachmentIdsByField: Record<string, string[]>;
@@ -313,7 +330,7 @@ export function listApplications(payload: ListApplicationsPayload, staffToken: s
   return callYouthRepublicFunction<ListApplicationsResponse>("list-applications", payload, staffToken);
 }
 
-export interface ActivityListRow {
+export interface ActivityListRow extends VolunteerProfileFields {
   id: string;
   volunteerCode?: string | null;
   volunteerName: string;
@@ -327,6 +344,14 @@ export interface ActivityListRow {
   note?: string | null;
   adminNotes: string | null;
   photoAttachmentIds?: string[];
+  volunteerId?: string | null;
+  volunteerEmail?: string | null;
+  volunteerPhone?: string | null;
+  volunteerCity?: string | null;
+  volunteerProvince?: string | null;
+  volunteerInstitution?: string | null;
+  volunteerInstitutionBranch?: string | null;
+  volunteerStatus?: VolunteerIdentityStatus | null;
 }
 export interface ListActivityHoursPayload {
   organizationId: string;
