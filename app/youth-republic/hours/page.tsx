@@ -106,9 +106,6 @@ export default function YouthRepublicHoursPage() {
   );
 
   const activity = hoursData?.activity ?? [];
-  const total = hoursData?.total ?? activity.length;
-  const rangeStart = total === 0 ? 0 : offset + 1;
-  const rangeEnd = Math.min(offset + activity.length, total);
   const opportunities = opportunitiesData?.opportunities ?? [];
   const activityIds = activity.map((row) => row.id).join(",");
 
@@ -245,6 +242,11 @@ export default function YouthRepublicHoursPage() {
     const matchesDrive = selectedDrive === "all" || a.opportunityName === selectedDriveName;
     return matchesSearch && matchesStatus && matchesDrive;
   });
+
+  const isClientNarrowed = filtered.length !== activity.length;
+  const total = isClientNarrowed ? filtered.length : (hoursData?.total ?? activity.length);
+  const rangeStart = total === 0 ? 0 : (isClientNarrowed ? 1 : offset + 1);
+  const rangeEnd = isClientNarrowed ? filtered.length : Math.min(offset + filtered.length, total);
 
   return (
     <AccessDeniedGate
@@ -419,29 +421,31 @@ export default function YouthRepublicHoursPage() {
         </div>
       )}
 
-      {total > PAGE_SIZE && (
+      {total > 0 && (
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-[var(--ink-2)]">
             Showing {rangeStart}–{rangeEnd} of {total}
           </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={offset === 0}
-              onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={offset + PAGE_SIZE >= total}
-              onClick={() => setOffset((current) => current + PAGE_SIZE)}
-            >
-              Next
-            </button>
-          </div>
+          {total > PAGE_SIZE && (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={offset === 0}
+                onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={offset + PAGE_SIZE >= total}
+                onClick={() => setOffset((current) => current + PAGE_SIZE)}
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
       )}
 

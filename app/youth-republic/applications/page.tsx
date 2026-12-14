@@ -120,6 +120,9 @@ function ApplicationsContent() {
   const driveSelected = driveFilter !== "all";
   const PAGE_SIZE = 25;
 
+  const hasAnswerFilters = Object.values(answerFilters).some((values) => values.length > 0);
+  const FETCH_BATCH_SIZE = 100;
+
   function changeDrive(next: string) {
     setDriveFilter(next);
     setAnswerFilters({});
@@ -139,6 +142,7 @@ function ApplicationsContent() {
       else next[fieldId] = values;
       return next;
     });
+    setOffset(0);
   }
 
   useEffect(() => {
@@ -160,21 +164,47 @@ function ApplicationsContent() {
     mutate: load,
   } = useSWR(
     organizationId && staffToken && perms.canViewApplications
-      ? ["listApplications", organizationId, driveFilter, statusFilter, debouncedSearch, offset]
+      ? [
+          "listApplications",
+          organizationId,
+          driveFilter,
+          statusFilter,
+          debouncedSearch,
+          hasAnswerFilters ? "all" : offset,
+        ]
       : null,
-    async () =>
-      await listApplications(
-        {
-          organizationId: organizationId!,
-          opportunityId: driveFilter !== "all" ? driveFilter : undefined,
-          status: statusFilter !== "all" ? statusFilter : undefined,
-          search: debouncedSearch || undefined,
-          limit: PAGE_SIZE,
-          offset,
-        },
+    async () => {
+      const baseParams = {
+        organizationId: organizationId!,
+        opportunityId: driveFilter !== "all" ? driveFilter : undefined,
+        status: statusFilter !== "all" ? statusFilter : undefined,
+        search: debouncedSearch || undefined,
+      };
+      if (!hasAnswerFilters) {
+        return await listApplications(
+          { ...baseParams, limit: PAGE_SIZE, offset },
+          staffToken!,
+        );
+      }
+      const first = await listApplications(
+        { ...baseParams, limit: FETCH_BATCH_SIZE, offset: 0 },
         staffToken!,
-      ),
+      );
+      const accumulated = [...first.applications];
+      let nextOffset = first.applications.length;
+      while (accumulated.length < first.total && nextOffset > 0 && accumulated.length === nextOffset) {
+        const page = await listApplications(
+          { ...baseParams, limit: FETCH_BATCH_SIZE, offset: nextOffset },
+          staffToken!,
+        );
+        if (page.applications.length === 0) break;
+        accumulated.push(...page.applications);
+        nextOffset += page.applications.length;
+      }
+      return { ...first, applications: accumulated };
+    },
     {
+      keepPreviousData: true,
       shouldRetryOnError: false,
       revalidateOnFocus: false,
       onError: (err) =>
@@ -185,9 +215,6 @@ function ApplicationsContent() {
     },
   );
   const applications = applicationsData?.applications ?? [];
-  const total = applicationsData?.total ?? applications.length;
-  const rangeStart = total === 0 ? 0 : offset + 1;
-  const rangeEnd = Math.min(offset + applications.length, total);
 
   const { data: opportunitiesData } = useSWR(
     organizationId && staffToken && perms.canViewDrives
@@ -299,6 +326,18 @@ function ApplicationsContent() {
     return matchesSearch && matchesStatus && matchesDrive && matchesAnswers;
   });
 
+  const isClientNarrowed = !hasAnswerFilters && filtered.length !== applications.length;
+  const visibleApplications = hasAnswerFilters
+    ? filtered.slice(offset, offset + PAGE_SIZE)
+    : filtered;
+  const total = hasAnswerFilters || isClientNarrowed
+    ? filtered.length
+    : (applicationsData?.total ?? applications.length);
+  const rangeStart = total === 0 ? 0 : (isClientNarrowed ? 1 : offset + 1);
+  const rangeEnd = isClientNarrowed
+    ? filtered.length
+    : Math.min(offset + visibleApplications.length, total);
+
   return (
     <div className="space-y-6">
       {/* Page Header — search + status filter live inline with the title */}
@@ -371,7 +410,7 @@ function ApplicationsContent() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((a) => {
+              {visibleApplications.map((a) => {
                 const displayName = a.applicantName || a.volunteerName;
                 const appliedDate = a.appliedAt
                   ? new Date(a.appliedAt).toLocaleDateString("en-PK", {
@@ -505,29 +544,31 @@ function ApplicationsContent() {
         </div>
       )}
 
-      {total > PAGE_SIZE && (
+      {total > 0 && (
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-[var(--ink-2)]">
             Showing {rangeStart}–{rangeEnd} of {total}
           </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={offset === 0}
-              onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={offset + PAGE_SIZE >= total}
-              onClick={() => setOffset((current) => current + PAGE_SIZE)}
-            >
-              Next
-            </button>
-          </div>
+          {total > PAGE_SIZE && (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={offset === 0}
+                onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={offset + PAGE_SIZE >= total}
+                onClick={() => setOffset((current) => current + PAGE_SIZE)}
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -548,7 +589,10 @@ function ApplicationsContent() {
         error={!driveDetail && driveFormError ? "Could not load this drive's form." : null}
         selection={answerFilters}
         onChange={setFieldFilter}
-        onClear={() => setAnswerFilters({})}
+        onClear={() => {
+          setAnswerFilters({});
+          setOffset(0);
+        }}
       />
     </div>
   );

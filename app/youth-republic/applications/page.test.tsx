@@ -675,5 +675,75 @@ describe("YouthRepublicApplicationsPage", () => {
       );
     });
   });
+
+  it("accumulates matching rows across pages when answer filters are active and updates the count", async () => {
+    const allApps = Array.from({ length: 30 }, (_, i) =>
+      application({
+        id: `app-${i + 1}`,
+        volunteerId: `vol-${i + 1}`,
+        opportunityId: "opp-1",
+        opportunityName: "Beach Cleanup",
+        applicantName: `Candidate ${i + 1}`,
+        answers: {
+          q_car: i === 0 || i === 1 || i === 27 ? "yes" : "no",
+        },
+      }),
+    );
+
+    vi.mocked(youthRepublicFunctions.listApplications).mockImplementation(async (payload) => {
+      const offset = payload.offset ?? 0;
+      const limit = payload.limit ?? 25;
+      return {
+        applications: allApps.slice(offset, offset + limit),
+        total: allApps.length,
+      };
+    });
+
+    vi.mocked(youthRepublicFunctions.getOpportunityDetail).mockResolvedValue({
+      id: "opp-1",
+      name: "Beach Cleanup",
+      type: "environment",
+      isOnline: false,
+      duties: [],
+      eligibility: [],
+      whatToBring: [],
+      computedStatus: "open",
+      applicationForm: {
+        version: 1,
+        fields: [
+          {
+            id: "q_car",
+            type: "radio",
+            label: "Has transport?",
+            required: true,
+            options: [
+              { value: "yes", label: "Yes" },
+              { value: "no", label: "No" },
+            ],
+          },
+        ],
+      },
+    } as never);
+
+    const user = userEvent.setup();
+    renderWithSwr(<YouthRepublicApplicationsPage />);
+
+    await screen.findByText("Candidate 1");
+    await user.click(screen.getByRole("combobox", { name: "Filter by drive" }));
+    await user.click(await screen.findByRole("option", { name: "Beach Cleanup" }));
+
+    await user.click(screen.getByRole("button", { name: "Filter by answers" }));
+    const dialog = await screen.findByRole("dialog", { name: "Filter applications" });
+    await user.click(await within(dialog).findByRole("radio", { name: "Yes" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Candidate 1")).toBeInTheDocument();
+      expect(screen.getByText("Candidate 2")).toBeInTheDocument();
+      expect(screen.getByText("Candidate 28")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Candidate 3")).not.toBeInTheDocument();
+    expect(screen.getByText("Showing 1–3 of 3")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+  });
 });
 
