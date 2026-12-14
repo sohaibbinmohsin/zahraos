@@ -1,8 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { getAttachment, type ActivityListRow, type VerifyHoursPayload } from "@/lib/youthRepublicFunctions";
+import {
+  getAttachment,
+  getVolunteerDetail,
+  type ActivityListRow,
+  type VerifyHoursPayload,
+  type VolunteerDetail,
+} from "@/lib/youthRepublicFunctions";
 import { LoadingButton } from "@/components/ui/LoadingButton";
+import { CandidateProfileCard } from "@/components/youth-republic/CandidateProfileCard";
 
 interface AdjustHoursDrawerProps {
   activityRow: ActivityListRow | null;
@@ -10,6 +17,7 @@ interface AdjustHoursDrawerProps {
   onClose: () => void;
   onSave: (payload: Omit<VerifyHoursPayload, "approvalGrant">) => Promise<void>;
   canApprove?: boolean;
+  organizationId?: string | null;
   staffToken?: string | null;
 }
 
@@ -19,6 +27,7 @@ export function AdjustHoursDrawer({
   onClose,
   onSave,
   canApprove = true,
+  organizationId = null,
   staffToken = null,
 }: AdjustHoursDrawerProps) {
   const [hoursAssigned, setHoursAssigned] = useState<number>(6.0);
@@ -28,6 +37,9 @@ export function AdjustHoursDrawer({
   const [photoUrls, setPhotoUrls] = useState<Array<{ id: string; url: string }>>([]);
   const [loadingPhotos, setLoadingPhotos] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [volunteerDetail, setVolunteerDetail] = useState<VolunteerDetail | null>(null);
+  const [loadingVerifiedHistory, setLoadingVerifiedHistory] = useState(false);
+  const [verifiedFilter, setVerifiedFilter] = useState<"all" | "matching">("all");
 
   useEffect(() => {
     if (activityRow) {
@@ -35,8 +47,41 @@ export function AdjustHoursDrawer({
       setDecision(activityRow.verificationStatus === "rejected" ? "rejected" : "verified");
       setAdminNotes(activityRow.adminNotes ?? "");
       setLightboxUrl(null);
+      setVerifiedFilter("all");
     }
   }, [activityRow]);
+
+  useEffect(() => {
+    const volId = activityRow?.volunteerId ?? null;
+    if (!isOpen || !organizationId || !staffToken || !volId) {
+      setVolunteerDetail(null);
+      setLoadingVerifiedHistory(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingVerifiedHistory(true);
+    setVolunteerDetail(null);
+    const req = typeof getVolunteerDetail === "function"
+      ? getVolunteerDetail({ organizationId, volunteerId: volId }, staffToken)
+      : undefined;
+    if (!req || typeof req.then !== "function") {
+      setLoadingVerifiedHistory(false);
+      return;
+    }
+    req
+      .then((detail) => {
+        if (cancelled) return;
+        setVolunteerDetail(detail ?? null);
+        setLoadingVerifiedHistory(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLoadingVerifiedHistory(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, organizationId, staffToken, activityRow?.volunteerId]);
 
   useEffect(() => {
     const ids = activityRow?.photoAttachmentIds ?? [];
@@ -79,6 +124,20 @@ export function AdjustHoursDrawer({
 
   const originalHours = activityRow.hoursSubmitted;
   const delta = Number((hoursAssigned - originalHours).toFixed(1));
+
+  const verifiedHistory = (volunteerDetail?.activity ?? [])
+    .filter((a) => a.verificationStatus === "verified" && a.id !== activityRow.id)
+    .map((a) => {
+      const sameDrive = a.opportunityName === activityRow.opportunityName;
+      const sameDate = a.activityDate === activityRow.activityDate;
+      return { ...a, sameDrive, sameDate, isMatch: sameDrive || sameDate };
+    })
+    .sort((a, b) => Number(b.isMatch) - Number(a.isMatch) || b.activityDate.localeCompare(a.activityDate));
+
+  const matchingCount = verifiedHistory.filter((a) => a.isMatch).length;
+  const displayedVerified = verifiedFilter === "matching"
+    ? verifiedHistory.filter((a) => a.isMatch)
+    : verifiedHistory;
 
   function stepHours(step: number) {
     setHoursAssigned((prev) => Math.max(0.5, Math.min(24, Number((prev + step).toFixed(1)))));
@@ -141,51 +200,62 @@ export function AdjustHoursDrawer({
 
         {/* Drawer Body */}
         <div className="drawer-body">
-          {/* Volunteer & Shift Summary Card */}
-          <div className="p-4 rounded-xl bg-white border border-[var(--line)] shadow-sm">
-            <div className="flex items-start justify-between gap-4 flex-wrap">
+          {/* Unified Candidate Profile Card */}
+          <CandidateProfileCard
+            name={activityRow.volunteerName}
+            volunteerCode={activityRow.volunteerCode ?? volunteerDetail?.volunteerCode}
+            email={activityRow.volunteerEmail ?? volunteerDetail?.email}
+            phone={activityRow.volunteerPhone ?? volunteerDetail?.phone}
+            city={activityRow.volunteerCity ?? volunteerDetail?.city}
+            province={activityRow.volunteerProvince ?? volunteerDetail?.province}
+            institution={activityRow.volunteerInstitution ?? volunteerDetail?.institution}
+            institutionBranch={activityRow.volunteerInstitutionBranch ?? volunteerDetail?.institutionBranch}
+            degreeProgram={activityRow.degreeProgram ?? volunteerDetail?.degreeProgram}
+            dob={activityRow.dob ?? volunteerDetail?.dob}
+            gender={activityRow.gender ?? volunteerDetail?.gender}
+            idDocType={activityRow.idDocType ?? volunteerDetail?.idDocType}
+            idDocNumber={activityRow.idDocNumber ?? volunteerDetail?.idDocNumber}
+            volunteerStatus={activityRow.volunteerStatus ?? volunteerDetail?.status}
+            emergencyContact={activityRow.emergencyContact ?? volunteerDetail?.emergencyContact}
+            guardianName={activityRow.guardianName ?? volunteerDetail?.guardianName}
+            guardianContact={activityRow.guardianContact ?? volunteerDetail?.guardianContact}
+            profilePictureUrl={activityRow.profilePictureUrl ?? volunteerDetail?.profilePictureUrl}
+            chapterName={activityRow.chapterName ?? volunteerDetail?.chapterName}
+            extraMeta={
               <div>
-                <span className="text-[var(--text-2xs)] font-bold text-[var(--ink-3)]">
-                  Volunteer Information
-                </span>
-                <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                  <span className="text-lg font-bold text-[var(--ink)]">{activityRow.volunteerName}</span>
-                  {activityRow.volunteerCode && (
-                    <span className="font-mono text-xs font-semibold text-[var(--ink-2)] bg-[var(--surface-sunken)] px-1.5 py-0.5 rounded border border-[var(--line)]">
-                      {activityRow.volunteerCode}
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs font-mono text-[var(--ink-2)] mt-0.5">Role: {activityRow.role ?? "Drive Volunteer"}</div>
-              </div>
-              <div className="text-right">
-                <span className="text-[var(--text-2xs)] font-bold text-[var(--ink-3)]">
+                <span className="text-[var(--ink-3)] block text-[var(--text-2xs)] font-semibold">
                   Claimed Hours
                 </span>
-                <div className="font-mono text-xl font-bold text-[var(--ink)]">{originalHours.toFixed(1)} hrs</div>
+                <span className="font-mono text-sm font-bold text-[var(--ink)]">
+                  {originalHours.toFixed(1)} hrs
+                </span>
               </div>
-            </div>
+            }
+          />
 
-            <div className="mt-3 pt-3 border-t border-[var(--line-subtle)] grid grid-cols-2 gap-3 text-xs">
-              <div>
+          {/* Shift Context Card */}
+          <div className="p-4 rounded-xl bg-white border border-[var(--line)] shadow-sm space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="sm:col-span-2">
                 <span className="text-[var(--ink-3)] block text-[10px] font-semibold">Opportunity / Drive</span>
                 <span className="font-semibold text-[var(--ink)]">{activityRow.opportunityName}</span>
               </div>
               <div>
-                <span className="text-[var(--ink-3)] block text-[10px] font-semibold">Shift Date</span>
+                <span className="text-[var(--ink-3)] block text-[10px] font-semibold">Shift Date &amp; Role</span>
                 <span className="font-mono text-[var(--ink-2)]">{activityRow.activityDate}</span>
+                <span className="text-[var(--ink-3)]"> · {activityRow.role ?? "Drive Volunteer"}</span>
               </div>
             </div>
 
             {activityRow.note && (
-              <div className="mt-3 pt-3 border-t border-[var(--line-subtle)] text-xs">
+              <div className="pt-3 border-t border-[var(--line-subtle)] text-xs">
                 <span className="text-[var(--ink-3)] block text-[10px] font-semibold mb-1">Volunteer Note</span>
                 <p className="text-[var(--ink-2)] m-0 leading-relaxed">{activityRow.note}</p>
               </div>
             )}
 
             {((activityRow.photoAttachmentIds?.length ?? 0) > 0) && (
-              <div className="mt-3 pt-3 border-t border-[var(--line-subtle)]">
+              <div className="pt-3 border-t border-[var(--line-subtle)]">
                 <span className="text-[var(--ink-3)] block text-[10px] font-semibold mb-2">
                   Submitted Shift Photo
                 </span>
@@ -215,6 +285,83 @@ export function AdjustHoursDrawer({
               </div>
             )}
           </div>
+
+          {/* Previously Verified Hours (Duplicate Check) */}
+          {(loadingVerifiedHistory || verifiedHistory.length > 0) && (
+            <div className="p-4 rounded-xl bg-white border border-[var(--line)] shadow-sm space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <div className="text-xs font-bold text-[var(--ink)]">
+                    Previously Verified Hours ({verifiedHistory.length})
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-3)]">
+                    Check for duplicate logs before accrediting this shift.
+                  </div>
+                </div>
+                {matchingCount > 0 && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      className={`btn btn-xs ${verifiedFilter === "all" ? "btn-primary" : "btn-secondary"}`}
+                      onClick={() => setVerifiedFilter("all")}
+                    >
+                      All ({verifiedHistory.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-xs ${verifiedFilter === "matching" ? "btn-primary" : "btn-secondary"}`}
+                      onClick={() => setVerifiedFilter("matching")}
+                    >
+                      Same Drive/Date ({matchingCount})
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {matchingCount > 0 && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium">
+                  ⚠️ {matchingCount} verified shift(s) match this drive or date.
+                </div>
+              )}
+
+              {loadingVerifiedHistory ? (
+                <div className="h-14 rounded-lg bg-[var(--surface-sunken)] animate-pulse border border-[var(--line)]" />
+              ) : (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                  {displayedVerified.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                        item.isMatch
+                          ? "bg-amber-50/70 border-amber-200"
+                          : "bg-[var(--bg-page)] border-[var(--line-subtle)]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[var(--ink)] truncate">{item.opportunityName}</div>
+                        <div className="text-[11px] text-[var(--ink-2)] flex items-center gap-1.5 flex-wrap mt-0.5">
+                          <span className="font-mono">{item.activityDate}</span>
+                          {item.sameDrive && (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-semibold text-[10px]">
+                              Same Drive
+                            </span>
+                          )}
+                          {item.sameDate && (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-semibold text-[10px]">
+                              Same Date
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-emerald-700 shrink-0">
+                        {(item.hoursVerified ?? item.hoursSubmitted).toFixed(1)} hrs
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Decision Mode Selection */}
           <div className="grid grid-cols-2 gap-3">

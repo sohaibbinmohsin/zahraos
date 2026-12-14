@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { formatVolunteerInstitution, type VolunteerDetail } from "@/lib/youthRepublicFunctions";
 import { useToast } from "@/components/shell/ToastContext";
+import { CandidateProfileCard } from "@/components/youth-republic/CandidateProfileCard";
 
 interface VolunteerProfileDrawerProps {
   detail: VolunteerDetail | null;
@@ -56,25 +57,32 @@ export function VolunteerProfileDrawer({
 
         {/* Drawer Body */}
         <div className="drawer-body">
-          {/* Identity & Scope Card */}
-          <div className="p-4 rounded-xl bg-white border border-[var(--line)] shadow-sm">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <span className="text-[var(--text-2xs)] font-bold text-[var(--ink-3)]">
-                  Academic Affiliation &amp; Scope
-                </span>
-                <div className="text-base font-bold text-[var(--ink)] mt-0.5">
-                  {formattedInstitution} · {detail.city}, {detail.province}
-                </div>
-                <div className="text-xs text-[var(--ink-2)] mt-0.5">
-                  {detail.email} · {detail.phone}
-                </div>
-              </div>
-              <span className={`badge ${detail.status === "active" ? "badge-pos" : detail.status === "rejected" ? "badge-neg" : "badge-neu"}`}>
-                {detail.status === "rejected" ? "Rejected" : detail.status}
-              </span>
-            </div>
-          </div>
+          {/* Unified Candidate Profile Card */}
+          <CandidateProfileCard
+            name={detail.fullName}
+            volunteerCode={detail.volunteerCode}
+            email={detail.email}
+            phone={detail.phone}
+            city={detail.city}
+            province={detail.province}
+            institution={detail.institution}
+            institutionBranch={detail.institutionBranch}
+            degreeProgram={detail.degreeProgram}
+            dob={detail.dob}
+            gender={detail.gender}
+            idDocType={detail.idDocType}
+            idDocNumber={detail.idDocNumber}
+            volunteerStatus={detail.status}
+            emergencyContact={detail.emergencyContact}
+            guardianName={detail.guardianName}
+            guardianContact={detail.guardianContact}
+            profilePictureUrl={detail.profilePictureUrl}
+            chapterName={detail.chapterName}
+            statusBadge={{
+              label: detail.status === "rejected" ? "Rejected" : detail.status,
+              className: detail.status === "active" ? "badge-pos" : detail.status === "rejected" ? "badge-neg" : "badge-neu",
+            }}
+          />
 
           {/* Quad Impact Telemetry Stats */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

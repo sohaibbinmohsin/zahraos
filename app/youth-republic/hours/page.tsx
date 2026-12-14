@@ -452,6 +452,7 @@ export default function YouthRepublicHoursPage() {
         onClose={() => setAdjustingRow(null)}
         onSave={handleSaveAdjustment}
         canApprove={Boolean(adjustingRow && rowApprovable(adjustingRow.id))}
+        organizationId={organizationId}
         staffToken={staffToken}
       />
 

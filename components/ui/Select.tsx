@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 
 export type SelectOption = { value: string; label: string };
 
@@ -28,6 +28,7 @@ export function Select({
 }) {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
+  const [menuStyle, setMenuStyle] = useState<CSSProperties | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
 
@@ -52,6 +53,25 @@ export function Select({
 
   function openMenu() {
     if (disabled) return;
+    if (typeof window !== "undefined" && rootRef.current) {
+      const rect = rootRef.current.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const padding = 12;
+      const maxWidth = Math.max(160, Math.min(360, vw - padding * 2));
+      if (rect.left + maxWidth > vw - padding) {
+        if (rect.right - maxWidth >= padding) {
+          setMenuStyle({ left: "auto", right: 0, maxWidth: `${maxWidth}px` });
+        } else {
+          setMenuStyle({
+            left: `${Math.round(padding - rect.left)}px`,
+            right: "auto",
+            maxWidth: `${maxWidth}px`,
+          });
+        }
+      } else {
+        setMenuStyle({ left: 0, right: "auto", maxWidth: `${maxWidth}px` });
+      }
+    }
     setActiveIdx(selectedIdx >= 0 ? selectedIdx : 0);
     setOpen(true);
   }
@@ -113,7 +133,7 @@ export function Select({
       </button>
 
       {open && (
-        <div className="ui-select-menu" id={listboxId} role="listbox" aria-label={ariaLabel}>
+        <div className="ui-select-menu" id={listboxId} role="listbox" aria-label={ariaLabel} style={menuStyle}>
           {options.map((opt, idx) => (
             <button
               type="button"

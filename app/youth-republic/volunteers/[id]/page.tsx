@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import {
-  formatVolunteerInstitution,
   getVolunteerDetail,
   type VolunteerDetail,
 } from "@/lib/youthRepublicFunctions";
 import { useSelectedOrg, useShellStaffToken } from "@/components/shell/AppShell";
 import { DetailSkeleton } from "@/components/ui/skeletons";
+import { CandidateProfileCard } from "@/components/youth-republic/CandidateProfileCard";
 
 export default function YouthRepublicVolunteerDetailPage() {
   const organizationId = useSelectedOrg();
@@ -30,13 +30,32 @@ export default function YouthRepublicVolunteerDetailPage() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold">{detail.fullName}</h1>
-        <p className="text-sm text-gray-600">{detail.email} · {detail.phone}</p>
-        <p className="text-sm text-gray-600">
-          {detail.city}, {detail.province} · {formatVolunteerInstitution(detail.institution, detail.institutionBranch)}
-        </p>
-      </div>
+      <CandidateProfileCard
+        name={detail.fullName}
+        volunteerCode={detail.volunteerCode}
+        email={detail.email}
+        phone={detail.phone}
+        city={detail.city}
+        province={detail.province}
+        institution={detail.institution}
+        institutionBranch={detail.institutionBranch}
+        degreeProgram={detail.degreeProgram}
+        dob={detail.dob}
+        gender={detail.gender}
+        idDocType={detail.idDocType}
+        idDocNumber={detail.idDocNumber}
+        volunteerStatus={detail.status}
+        emergencyContact={detail.emergencyContact}
+        guardianName={detail.guardianName}
+        guardianContact={detail.guardianContact}
+        profilePictureUrl={detail.profilePictureUrl}
+        chapterName={detail.chapterName}
+        statusBadge={{
+          label: detail.status === "rejected" ? "Rejected" : detail.status,
+          className: detail.status === "active" ? "badge-pos" : detail.status === "rejected" ? "badge-neg" : "badge-neu",
+        }}
+        defaultExpanded
+      />
 
       <div>
         <h2 className="mb-2 text-lg font-medium">Applications</h2>
