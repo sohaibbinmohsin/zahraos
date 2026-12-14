@@ -178,6 +178,7 @@ export default function YouthRepublicDrivesPage() {
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<OpportunitySummary | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [completedExpanded, setCompletedExpanded] = useState(false);
 
   // Cached by org, so coming back to this tab renders the previous list
   // immediately and revalidates underneath instead of flashing a skeleton.
@@ -520,56 +521,25 @@ export default function YouthRepublicDrivesPage() {
     return aPending - bPending;
   });
 
-  return (
-    <AccessDeniedGate
-      allowed={perms.canViewDrives}
-      sectionName="Drives"
-    >
-      <div className="space-y-6">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Drives Noticeboard</h1>
-        </div>
-        <div className="page-toolbar flex items-center gap-3">
-          <Select
-            aria-label="Filter by type"
-            value={typeFilter}
-            onChange={setTypeFilter}
-            options={TYPE_FILTER_OPTIONS}
-          />
-          <Select
-            aria-label="Filter by status"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={STATUS_OPTIONS}
-          />
-          {perms.canCreateDrives && (
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsCreating(true)}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-              <span>Create Drive</span>
-            </button>
-          )}
-        </div>
-      </div>
+  const isCompletedFilter = statusFilter === "completed";
+  const activeOpportunities = isCompletedFilter
+    ? sortedOpportunities
+    : sortedOpportunities.filter((opp) => Boolean(opp.deactivatedAt) || opp.computedStatus !== "completed");
+  const completedOpportunities = isCompletedFilter
+    ? []
+    : sortedOpportunities.filter((opp) => !opp.deactivatedAt && opp.computedStatus === "completed");
 
-      {loading && opportunities.length === 0 ? (
-        <CardGridSkeleton header={false} />
-      ) : (
-        <div className="opp-grid">
-          {sortedOpportunities.map((opp) => {
-            const dateRange = fmtDateRange(opp.activityStartAt, opp.activityEndAt);
-            const deadlineLabel = formatPktDeadline(opp.applicationDeadline);
-            const archived = Boolean(opp.deactivatedAt);
-            const isDraft = opp.computedStatus === "draft";
-            const isPendingApproval = opp.computedStatus === "pending_approval";
-            const isRejected = opp.computedStatus === "rejected";
-            const { pill, running } = cardStatus(opp, archived);
-            // The public /opportunities/:id page 404s non-live and deactivated
-            // drives, so those cards have nothing to share.
-            const shareButton = !archived && !isDraft && !isPendingApproval && !isRejected ? (
+  function renderOpportunityCard(opp: OpportunitySummary) {
+    const dateRange = fmtDateRange(opp.activityStartAt, opp.activityEndAt);
+    const deadlineLabel = formatPktDeadline(opp.applicationDeadline);
+    const archived = Boolean(opp.deactivatedAt);
+    const isDraft = opp.computedStatus === "draft";
+    const isPendingApproval = opp.computedStatus === "pending_approval";
+    const isRejected = opp.computedStatus === "rejected";
+    const { pill, running } = cardStatus(opp, archived);
+    // The public /opportunities/:id page 404s non-live and deactivated
+    // drives, so those cards have nothing to share.
+    const shareButton = !archived && !isDraft && !isPendingApproval && !isRejected ? (
               <button
                 type="button"
                 className="btn btn-secondary btn-xs"
@@ -823,8 +793,89 @@ export default function YouthRepublicDrivesPage() {
                   </div>
                 </div>
               </div>
-            );
-          })}
+    );
+  }
+
+  return (
+    <AccessDeniedGate
+      allowed={perms.canViewDrives}
+      sectionName="Drives"
+    >
+      <div className="space-y-6">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Drives Noticeboard</h1>
+        </div>
+        <div className="page-toolbar flex items-center gap-3">
+          <Select
+            aria-label="Filter by type"
+            value={typeFilter}
+            onChange={setTypeFilter}
+            options={TYPE_FILTER_OPTIONS}
+          />
+          <Select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={STATUS_OPTIONS}
+          />
+          {perms.canCreateDrives && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsCreating(true)}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              <span>Create Drive</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {loading && opportunities.length === 0 ? (
+        <CardGridSkeleton header={false} />
+      ) : (
+        <div className="space-y-6">
+          {activeOpportunities.length > 0 && (
+            <div className="opp-grid">
+              {activeOpportunities.map((opp) => renderOpportunityCard(opp))}
+            </div>
+          )}
+
+          {completedOpportunities.length > 0 && (
+            <section className="space-y-4">
+              <button
+                type="button"
+                aria-expanded={completedExpanded}
+                onClick={() => setCompletedExpanded((prev) => !prev)}
+                className="flex items-center gap-2 text-sm font-semibold text-[var(--ink-2)] hover:text-[var(--ink)] bg-transparent border-0 p-0 cursor-pointer transition-colors"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  style={{
+                    transform: completedExpanded ? "rotate(90deg)" : "rotate(0deg)",
+                    transition: "transform 150ms ease",
+                  }}
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+                <span>Completed Drives ({completedOpportunities.length})</span>
+              </button>
+
+              {completedExpanded && (
+                <div className="opp-grid">
+                  {completedOpportunities.map((opp) => renderOpportunityCard(opp))}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
 
