@@ -191,29 +191,31 @@ export default function YouthRepublicVolunteersPage() {
           </div>
         )}
 
-        {total > PAGE_SIZE && (
+        {total > 0 && (
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm text-[var(--ink-2)]">
               Showing {rangeStart}–{rangeEnd} of {total}
             </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={offset === 0}
-                onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={offset + PAGE_SIZE >= total}
-                onClick={() => setOffset((current) => current + PAGE_SIZE)}
-              >
-                Next
-              </button>
-            </div>
+            {total > PAGE_SIZE && (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={offset === 0}
+                  onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={offset + PAGE_SIZE >= total}
+                  onClick={() => setOffset((current) => current + PAGE_SIZE)}
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </div>
         )}
 

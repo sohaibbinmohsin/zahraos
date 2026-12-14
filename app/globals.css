@@ -1331,7 +1331,11 @@ h1, h2, h3, h4, h5, h6 {
 }
 .answer-filter-btn {
   flex: 0 0 auto;
-  padding: .4rem .55rem;
+  padding: .45rem .65rem;
+  min-width: calc(1.5 * var(--text-sm) + .9rem + 2px);
+  min-height: calc(1.5 * var(--text-sm) + .9rem + 2px);
+  font-size: var(--text-sm);
+  line-height: 1.5;
 }
 
 /* Stat Grid & Cards */
