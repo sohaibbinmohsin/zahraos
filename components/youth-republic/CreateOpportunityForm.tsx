@@ -13,6 +13,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { LoadingButton } from "@/components/ui/LoadingButton";
 import { useStaffClaims } from "@/components/shell/AppShell";
 import { CoverImageUpload } from "@/components/youth-republic/CoverImageUpload";
+import { PktDateTimeField } from "@/components/youth-republic/PktDateTimeField";
 import {
   DRIVE_NAME_MAX_LENGTH,
   PROFILE_REPEAT_HINT,
@@ -23,9 +24,8 @@ import {
   type DriveDateField,
 } from "@/lib/driveFormRules";
 import {
+  DEFAULT_PKT_DAY_START_TIME,
   DEFAULT_PKT_DEADLINE_TIME,
-  formatPktDeadline,
-  isPktClockTime,
   pktDateTimeToUtcIso,
   utcIsoToPktParts,
 } from "@/lib/pktTime";
@@ -66,11 +66,12 @@ interface CreateOpportunityFormProps {
   };
 }
 
-// API returns ISO timestamps; <input type="date"> wants YYYY-MM-DD.
-function toDateInput(iso?: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+function pktDate(iso?: string | null): string {
+  return utcIsoToPktParts(iso)?.date ?? "";
+}
+
+function pktTime(iso: string | null | undefined, fallback: string): string {
+  return utcIsoToPktParts(iso)?.time ?? fallback;
 }
 
 const TYPE_OPTIONS: SelectOption[] = [
@@ -253,14 +254,22 @@ export function CreateOpportunityForm({
   const [capacity, setCapacity] = useState<number | undefined>(
     initialOpportunity?.capacity != null ? initialOpportunity.capacity : undefined
   );
-  const [applicationOpenAt, setApplicationOpenAt] = useState(toDateInput(initialOpportunity?.applicationOpenAt));
-  const initialDeadlinePkt = utcIsoToPktParts(initialOpportunity?.applicationDeadline);
-  const [applicationDeadline, setApplicationDeadline] = useState(initialDeadlinePkt?.date ?? "");
-  const [applicationDeadlineTime, setApplicationDeadlineTime] = useState(
-    initialDeadlinePkt?.time ?? DEFAULT_PKT_DEADLINE_TIME,
+  const [applicationOpenAt, setApplicationOpenAt] = useState(pktDate(initialOpportunity?.applicationOpenAt));
+  const [applicationOpenTime, setApplicationOpenTime] = useState(
+    pktTime(initialOpportunity?.applicationOpenAt, DEFAULT_PKT_DAY_START_TIME),
   );
-  const [activityStartAt, setActivityStartAt] = useState(toDateInput(initialOpportunity?.activityStartAt));
-  const [activityEndAt, setActivityEndAt] = useState(toDateInput(initialOpportunity?.activityEndAt));
+  const [applicationDeadline, setApplicationDeadline] = useState(pktDate(initialOpportunity?.applicationDeadline));
+  const [applicationDeadlineTime, setApplicationDeadlineTime] = useState(
+    pktTime(initialOpportunity?.applicationDeadline, DEFAULT_PKT_DEADLINE_TIME),
+  );
+  const [activityStartAt, setActivityStartAt] = useState(pktDate(initialOpportunity?.activityStartAt));
+  const [activityStartTime, setActivityStartTime] = useState(
+    pktTime(initialOpportunity?.activityStartAt, DEFAULT_PKT_DAY_START_TIME),
+  );
+  const [activityEndAt, setActivityEndAt] = useState(pktDate(initialOpportunity?.activityEndAt));
+  const [activityEndTime, setActivityEndTime] = useState(
+    pktTime(initialOpportunity?.activityEndAt, DEFAULT_PKT_DEADLINE_TIME),
+  );
   const [editedDateField, setEditedDateField] = useState<DriveDateField | null>(null);
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(
     initialOpportunity?.coverImageUrl ?? null
@@ -457,7 +466,10 @@ export function CreateOpportunityForm({
     if (field === "applicationOpenAt") setApplicationOpenAt(value);
     else if (field === "applicationDeadline") setApplicationDeadline(value);
     else if (field === "activityStartAt") setActivityStartAt(value);
-    else setActivityEndAt(value);
+    else {
+      setActivityEndAt(value);
+      if (!value) setActivityEndTime(DEFAULT_PKT_DEADLINE_TIME);
+    }
   }
 
   async function handleSave(isDraft: boolean = false) {
@@ -526,10 +538,6 @@ export function CreateOpportunityForm({
       const eligibility = eligibilityStr.split("\n").map((s) => s.trim()).filter(Boolean);
       const whatToBring = whatToBringStr.split("\n").map((s) => s.trim()).filter(Boolean);
 
-      const isoOrUndef = (d: string) => (d ? new Date(d).toISOString() : undefined);
-      const deadlineUtcIso = applicationDeadline
-        ? pktDateTimeToUtcIso(applicationDeadline, applicationDeadlineTime)
-        : undefined;
       const common = {
         description: description.trim() || undefined,
         location: isOnline ? null : ([cityValue, venue.trim()].filter(Boolean).join(" · ") || null),
@@ -537,11 +545,19 @@ export function CreateOpportunityForm({
         venue: isOnline ? null : (venue.trim() || null),
         isOnline: Boolean(isOnline),
         capacity: typeof capacity === "number" && capacity > 0 ? capacity : null,
-        applicationOpenAt: isoOrUndef(applicationOpenAt),
-        applicationDeadline: deadlineUtcIso,
-        activityStartAt: isoOrUndef(activityStartAt),
+        applicationOpenAt: applicationOpenAt
+          ? pktDateTimeToUtcIso(applicationOpenAt, applicationOpenTime, DEFAULT_PKT_DAY_START_TIME)
+          : undefined,
+        applicationDeadline: applicationDeadline
+          ? pktDateTimeToUtcIso(applicationDeadline, applicationDeadlineTime, DEFAULT_PKT_DEADLINE_TIME)
+          : undefined,
+        activityStartAt: activityStartAt
+          ? pktDateTimeToUtcIso(activityStartAt, activityStartTime, DEFAULT_PKT_DAY_START_TIME)
+          : undefined,
         // null (not undefined) so clearing the end date on an edit persists.
-        activityEndAt: activityEndAt ? new Date(activityEndAt).toISOString() : null,
+        activityEndAt: activityEndAt
+          ? pktDateTimeToUtcIso(activityEndAt, activityEndTime, DEFAULT_PKT_DEADLINE_TIME)
+          : null,
         about: about.trim() || undefined,
         duties: duties.length > 0 ? duties : undefined,
         eligibility: eligibility.length > 0 ? eligibility : undefined,
@@ -640,9 +656,14 @@ export function CreateOpportunityForm({
   if (nonEmptyLines(whatToBringStr) === 0) step1Errors.whatToBring = "List at least one item.";
   const step1Valid = Object.keys(step1Errors).length === 0 && Object.keys(dateErrors).length === 0;
   const deadlineUtcIso = applicationDeadline
-    ? pktDateTimeToUtcIso(applicationDeadline, applicationDeadlineTime)
+    ? pktDateTimeToUtcIso(applicationDeadline, applicationDeadlineTime, DEFAULT_PKT_DEADLINE_TIME)
     : undefined;
-  const deadlineLabel = formatPktDeadline(deadlineUtcIso);
+  const startUtcIso = activityStartAt
+    ? pktDateTimeToUtcIso(activityStartAt, activityStartTime, DEFAULT_PKT_DAY_START_TIME)
+    : undefined;
+  const endUtcIso = activityEndAt
+    ? pktDateTimeToUtcIso(activityEndAt, activityEndTime, DEFAULT_PKT_DEADLINE_TIME)
+    : undefined;
 
   const errClass = (key: string) =>
     (dateErrors[key as DriveDateField] || (showStep1Errors && step1Errors[key])) ? " field-invalid" : "";
@@ -927,84 +948,63 @@ export function CreateOpportunityForm({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="form-group">
-              <label htmlFor="oppApplicationsOpen" className="form-label">Applications Open</label>
-              <input
-                id="oppApplicationsOpen"
-                type="date"
-                className={`form-input font-mono${errClass("applicationOpenAt")}`}
-                value={applicationOpenAt}
-                onChange={(e) => setDriveDate("applicationOpenAt", e.target.value)}
-              />
-              {fieldError("applicationOpenAt")}
-            </div>
-            <div className="form-group">
-              <label htmlFor="oppApplicationDeadline" className="form-label">Application Deadline</label>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="min-w-[10rem] flex-1">
-                  <input
-                    id="oppApplicationDeadline"
-                    type="date"
-                    aria-describedby="oppApplicationDeadlineHint"
-                    className={`form-input font-mono${errClass("applicationDeadline")}`}
-                    value={applicationDeadline}
-                    onChange={(e) => setDriveDate("applicationDeadline", e.target.value)}
-                  />
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-[8.75rem]">
-                    <input
-                      id="oppApplicationDeadlineTime"
-                      type="time"
-                      aria-label="Deadline time"
-                      aria-describedby="oppApplicationDeadlineHint"
-                      className={`form-input font-mono${errClass("applicationDeadline")}`}
-                      value={applicationDeadlineTime}
-                      onChange={(e) => setApplicationDeadlineTime(e.target.value)}
-                      onBlur={() => {
-                        if (!isPktClockTime(applicationDeadlineTime)) {
-                          setApplicationDeadlineTime(DEFAULT_PKT_DEADLINE_TIME);
-                        }
-                      }}
-                    />
-                  </div>
-                  <span
-                    className="shrink-0 text-xs font-semibold tracking-wide text-[var(--ink-2)]"
-                    title="Pakistan Standard Time (Asia/Karachi, UTC+5)"
-                  >
-                    PKT
-                  </span>
-                </div>
-              </div>
-              <p id="oppApplicationDeadlineHint" className="field-hint">
-                {deadlineLabel
-                  ? `Closes ${deadlineLabel}.`
-                  : "Pakistan time (PKT, UTC+5). Defaults to 11:59 PM."}
-              </p>
-              {fieldError("applicationDeadline")}
-            </div>
-            <div className="form-group">
-              <label htmlFor="oppDriveStart" className="form-label">Drive Start Date</label>
-              <input
-                id="oppDriveStart"
-                type="date"
-                className={`form-input font-mono${errClass("activityStartAt")}`}
-                value={activityStartAt}
-                onChange={(e) => setDriveDate("activityStartAt", e.target.value)}
-              />
-              {fieldError("activityStartAt")}
-            </div>
-            <div className="form-group">
-              <label htmlFor="oppDriveEnd" className="form-label">Drive End Date (Optional)</label>
-              <input
-                id="oppDriveEnd"
-                type="date"
-                className={`form-input font-mono${errClass("activityEndAt")}`}
-                value={activityEndAt}
-                onChange={(e) => setDriveDate("activityEndAt", e.target.value)}
-              />
-              {fieldError("activityEndAt")}
-            </div>
+            <PktDateTimeField
+              dateId="oppApplicationsOpen"
+              label="Applications Open"
+              date={applicationOpenAt}
+              time={applicationOpenTime}
+              onDateChange={(value) => setDriveDate("applicationOpenAt", value)}
+              onTimeChange={setApplicationOpenTime}
+              defaultTime={DEFAULT_PKT_DAY_START_TIME}
+              spokenDefault="12:00 AM"
+              verb="Opens"
+              timeAriaLabel="Applications open time"
+              invalidClass={errClass("applicationOpenAt")}
+              error={fieldError("applicationOpenAt")}
+            />
+            <PktDateTimeField
+              dateId="oppApplicationDeadline"
+              label="Application Deadline"
+              date={applicationDeadline}
+              time={applicationDeadlineTime}
+              onDateChange={(value) => setDriveDate("applicationDeadline", value)}
+              onTimeChange={setApplicationDeadlineTime}
+              defaultTime={DEFAULT_PKT_DEADLINE_TIME}
+              spokenDefault="11:59 PM"
+              verb="Closes"
+              timeAriaLabel="Deadline time"
+              invalidClass={errClass("applicationDeadline")}
+              error={fieldError("applicationDeadline")}
+            />
+            <PktDateTimeField
+              dateId="oppDriveStart"
+              label="Drive Start Date"
+              date={activityStartAt}
+              time={activityStartTime}
+              onDateChange={(value) => setDriveDate("activityStartAt", value)}
+              onTimeChange={setActivityStartTime}
+              defaultTime={DEFAULT_PKT_DAY_START_TIME}
+              spokenDefault="12:00 AM"
+              verb="Starts"
+              timeAriaLabel="Drive start time"
+              invalidClass={errClass("activityStartAt")}
+              error={fieldError("activityStartAt")}
+            />
+            <PktDateTimeField
+              dateId="oppDriveEnd"
+              label="Drive End Date (Optional)"
+              date={activityEndAt}
+              time={activityEndTime}
+              onDateChange={(value) => setDriveDate("activityEndAt", value)}
+              onTimeChange={setActivityEndTime}
+              defaultTime={DEFAULT_PKT_DEADLINE_TIME}
+              spokenDefault="11:59 PM"
+              verb="Ends"
+              timeAriaLabel="Drive end time"
+              invalidClass={errClass("activityEndAt")}
+              error={fieldError("activityEndAt")}
+              showTime={Boolean(activityEndAt)}
+            />
           </div>
 
           <div className="form-group">
@@ -1323,8 +1323,8 @@ export function CreateOpportunityForm({
                 about: about || undefined,
                 capacity: capacity ? Number(capacity) : undefined,
                 applicationDeadline: deadlineUtcIso,
-                activityStartAt: activityStartAt ? new Date(activityStartAt).toISOString() : undefined,
-                activityEndAt: activityEndAt ? new Date(activityEndAt).toISOString() : undefined,
+                activityStartAt: startUtcIso,
+                activityEndAt: endUtcIso,
                 coverImageUrl: coverImageUrl ?? undefined,
               }}
               form={{ version: 1, fields }}

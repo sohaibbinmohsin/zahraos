@@ -69,7 +69,7 @@ describe("VolunteerApplyPreview", () => {
       />,
     );
     expect(screen.getByText("14 Dec 2026, 11:59 PM PKT")).toBeInTheDocument();
-    expect(screen.getByText("20 Dec 2026")).toBeInTheDocument();
+    expect(screen.getByText("20 Dec 2026, 5:00 AM PKT")).toBeInTheDocument();
   });
 
   it("shows a friendly note when there are no custom questions", () => {

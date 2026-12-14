@@ -37,13 +37,6 @@ const TYPE_LABEL: Record<string, string> = {
   health: "Health",
 };
 
-function fmt(d?: string): string | null {
-  if (!d) return null;
-  const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return null;
-  return dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
-
 function Lbl({ field }: { field: FieldDef }) {
   return (
     <>
@@ -157,8 +150,8 @@ export function VolunteerApplyPreview({
   opportunity: VolunteerApplyPreviewOpportunity;
   form: FormDefinition;
 }) {
-  const start = fmt(opportunity.activityStartAt);
-  const end = fmt(opportunity.activityEndAt);
+  const start = formatPktDeadline(opportunity.activityStartAt);
+  const end = formatPktDeadline(opportunity.activityEndAt);
   const deadline = formatPktDeadline(opportunity.applicationDeadline);
   const typeClass = `type-${opportunity.type}`;
 

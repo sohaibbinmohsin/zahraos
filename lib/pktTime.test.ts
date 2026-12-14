@@ -15,6 +15,12 @@ describe("pkt deadline time", () => {
     expect(resolvePktDeadlineTime("")).toBe(DEFAULT_PKT_DEADLINE_TIME);
   });
 
+  it("saves 12:00 AM PKT as 19:00 UTC on the previous calendar date", () => {
+    expect(pktDateTimeToUtcIso("2026-12-06", "00:00", "00:00")).toBe("2026-12-05T19:00:00.000Z");
+    expect(pktDateTimeToUtcIso("2026-12-06", "", "00:00")).toBe("2026-12-05T19:00:00.000Z");
+    expect(formatPktDeadline("2026-12-05T19:00:00.000Z")).toBe("6 Dec 2026, 12:00 AM PKT");
+  });
+
   it("saves a chosen PKT clock time, including times that fall on the previous UTC date", () => {
     expect(pktDateTimeToUtcIso("2026-12-14", "09:30")).toBe("2026-12-14T04:30:00.000Z");
     expect(pktDateTimeToUtcIso("2026-12-15", "00:30")).toBe("2026-12-14T19:30:00.000Z");

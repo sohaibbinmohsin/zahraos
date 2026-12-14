@@ -895,8 +895,8 @@ describe("CreateOpportunityForm", () => {
     render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={vi.fn()} />);
 
     expect(screen.getByLabelText("Deadline time")).toHaveValue("23:59");
-    expect(screen.getByText(/Pakistan time \(PKT, UTC\+5\)/)).toBeInTheDocument();
-    expect(screen.getByText("PKT")).toBeInTheDocument();
+    expect(screen.getAllByText(/Pakistan time \(PKT, UTC\+5\)/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("PKT").length).toBeGreaterThan(0);
 
     await user.type(screen.getByLabelText("Name"), "Soulfest Stall");
     await user.type(screen.getByLabelText("Application Deadline"), "2026-12-14");
@@ -989,6 +989,92 @@ describe("CreateOpportunityForm", () => {
     await fillStep1(user);
     await user.click(screen.getByRole("button", { name: /Proceed to Application Form Builder/i }));
     await user.click(screen.getByRole("button", { name: /Preview Live Volunteer Experience/i }));
-    expect(screen.getByText("1 Jun 2026, 11:59 PM PKT")).toBeInTheDocument();
+    expect(screen.getAllByText("1 Jun 2026, 11:59 PM PKT").length).toBeGreaterThan(0);
+    expect(screen.getByText(/1 Jun 2026, 12:00 AM PKT/)).toBeInTheDocument();
+  });
+
+  it("defaults open and start to 12:00 AM PKT and end to 11:59 PM, and omits the end time until a date is set", async () => {
+    vi.mocked(youthRepublicFunctions.createOpportunity).mockResolvedValue({ opportunityId: "opp-dates" });
+    const user = userEvent.setup();
+    render(<CreateOpportunityForm organizationId="org-1" staffToken="staff-jwt" accessToken={null} onCreated={vi.fn()} />);
+
+    expect(screen.getByLabelText("Applications open time")).toHaveValue("00:00");
+    expect(screen.getByLabelText("Drive start time")).toHaveValue("00:00");
+    expect(screen.queryByLabelText("Drive end time")).not.toBeInTheDocument();
+    expect(screen.getAllByText("PKT")).toHaveLength(3);
+
+    await user.type(screen.getByLabelText("Applications Open"), "2026-12-06");
+    await user.type(screen.getByLabelText("Drive Start Date"), "2026-12-06");
+    expect(screen.getByText("Opens 6 Dec 2026, 12:00 AM PKT.")).toBeInTheDocument();
+    expect(screen.getByText("Starts 6 Dec 2026, 12:00 AM PKT.")).toBeInTheDocument();
+
+    const end = screen.getByLabelText(/Drive End Date/i);
+    await user.type(end, "2026-12-06");
+    expect(screen.getByLabelText("Drive end time")).toHaveValue("23:59");
+    expect(screen.getByText("Ends 6 Dec 2026, 11:59 PM PKT.")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Applications open time"), { target: { value: "09:15" } });
+    expect(screen.getByText("Opens 6 Dec 2026, 9:15 AM PKT.")).toBeInTheDocument();
+
+    await user.clear(end);
+    expect(screen.queryByLabelText("Drive end time")).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Defaults to 11:59 PM/).length).toBeGreaterThan(0);
+
+    await user.type(screen.getByLabelText("Name"), "Dated Drive");
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.createOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          applicationOpenAt: "2026-12-06T04:15:00.000Z",
+          activityStartAt: "2026-12-05T19:00:00.000Z",
+          activityEndAt: null,
+        }),
+        "staff-jwt",
+      );
+    });
+  });
+
+  it("shows stored open, start, and end times in PKT when editing and saves them unchanged", async () => {
+    vi.mocked(youthRepublicFunctions.updateOpportunity).mockResolvedValue({ opportunityId: "opp-times" });
+    const user = userEvent.setup();
+    render(
+      <CreateOpportunityForm
+        organizationId="org-1"
+        staffToken="staff-jwt"
+        accessToken={null}
+        onCreated={vi.fn()}
+        initialOpportunity={{
+          id: "opp-times",
+          name: "Stored times",
+          type: "community",
+          computedStatus: "open",
+          applicationOpenAt: "2026-12-05T19:00:00.000Z",
+          activityStartAt: "2026-12-14T00:00:00.000Z",
+          activityEndAt: "2026-12-20T18:59:00.000Z",
+        }}
+      />,
+    );
+
+    expect(screen.getByLabelText("Applications Open")).toHaveValue("2026-12-06");
+    expect(screen.getByLabelText("Applications open time")).toHaveValue("00:00");
+    expect(screen.getByText("Opens 6 Dec 2026, 12:00 AM PKT.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Drive Start Date")).toHaveValue("2026-12-14");
+    expect(screen.getByLabelText("Drive start time")).toHaveValue("05:00");
+    expect(screen.getByText("Starts 14 Dec 2026, 5:00 AM PKT.")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Drive End Date/i)).toHaveValue("2026-12-20");
+    expect(screen.getByLabelText("Drive end time")).toHaveValue("23:59");
+    expect(screen.getByText("Ends 20 Dec 2026, 11:59 PM PKT.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Update changes" }));
+    await waitFor(() => {
+      expect(youthRepublicFunctions.updateOpportunity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          applicationOpenAt: "2026-12-05T19:00:00.000Z",
+          activityStartAt: "2026-12-14T00:00:00.000Z",
+          activityEndAt: "2026-12-20T18:59:00.000Z",
+        }),
+        "staff-jwt",
+      );
+    });
   });
 });

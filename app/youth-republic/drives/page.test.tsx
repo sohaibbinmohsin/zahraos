@@ -147,6 +147,7 @@ describe("YouthRepublicOpportunitiesPage", () => {
 
     renderWithSwr(<YouthRepublicOpportunitiesPage />);
     expect(await screen.findByText("Apply by 14 Dec 2026, 11:59 PM PKT")).toBeInTheDocument();
+    expect(screen.getByText("Starts: 20 Dec 2026, 5:00 AM PKT – ongoing")).toBeInTheDocument();
   });
 
   it("refreshes the list after a new opportunity is created", async () => {
