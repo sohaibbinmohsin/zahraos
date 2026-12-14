@@ -60,10 +60,8 @@ const STATUS_OPTIONS: SelectOption[] = [
 ];
 
 function fmtDateRange(start: string | null, end: string | null): string | null {
-  if (!start && !end) return null;
-  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
-  const s = start ? new Date(start).toLocaleDateString("en-GB", opts) : null;
-  const e = end ? new Date(end).toLocaleDateString("en-GB", opts) : null;
+  const s = formatPktDeadline(start);
+  const e = formatPktDeadline(end);
   if (s && e) return `${s} – ${e}`;
   if (s) return `${s} – ongoing`;
   return e;

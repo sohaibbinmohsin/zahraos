@@ -1,13 +1,20 @@
 /**
- * Pakistan Standard Time for drive deadlines.
+ * Pakistan Standard Time for drive dates.
  *
  * Asia/Karachi is UTC+5 all year (no daylight saving), so a fixed offset
  * converts wall-clock PKT to a UTC instant without depending on the browser
  * timezone. Date-only strings such as "2026-12-14" parse as midnight UTC,
  * which is 5:00 AM PKT — that is the bug this module replaces.
+ *
+ * opportunities.application_open_at, application_deadline, activity_start_at,
+ * and activity_end_at are timestamptz. The Youth Republic API stores the
+ * instant it is sent (the deadline normalizer only rewrites a missing time).
  */
 
 export const PKT_TIME_ZONE = "Asia/Karachi";
+/** 12:00 AM PKT. Default for applications open and drive start. */
+export const DEFAULT_PKT_DAY_START_TIME = "00:00";
+/** 11:59 PM PKT. Default for the application deadline and drive end. */
 export const DEFAULT_PKT_DEADLINE_TIME = "23:59";
 
 const PKT_OFFSET_MS = 5 * 60 * 60 * 1000;
@@ -20,19 +27,29 @@ export function isPktClockTime(value: string): boolean {
   return TIME_RE.test(value);
 }
 
+/** Use `fallback` when the time field is empty or not a clock time. */
+export function resolvePktClockTime(time: string | null | undefined, fallback: string): string {
+  return time && TIME_RE.test(time) ? time : fallback;
+}
+
 /** Use 11:59 PM when the time field is empty or not a clock time. */
 export function resolvePktDeadlineTime(time?: string | null): string {
-  return time && TIME_RE.test(time) ? time : DEFAULT_PKT_DEADLINE_TIME;
+  return resolvePktClockTime(time, DEFAULT_PKT_DEADLINE_TIME);
 }
 
 /**
  * Interpret `date` (YYYY-MM-DD) and `time` (HH:MM) as Asia/Karachi and return
- * the matching UTC instant. An empty time becomes 23:59 PKT.
+ * the matching UTC instant. An empty time becomes `fallback` (11:59 PM PKT
+ * when omitted).
  */
-export function pktDateTimeToUtcIso(date: string, time?: string | null): string | undefined {
+export function pktDateTimeToUtcIso(
+  date: string,
+  time?: string | null,
+  fallback: string = DEFAULT_PKT_DEADLINE_TIME,
+): string | undefined {
   const dateMatch = DATE_RE.exec(date);
   if (!dateMatch) return undefined;
-  const resolved = resolvePktDeadlineTime(time);
+  const resolved = resolvePktClockTime(time, fallback);
   const timeMatch = TIME_RE.exec(resolved);
   if (!timeMatch) return undefined;
 
