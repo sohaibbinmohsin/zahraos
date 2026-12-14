@@ -56,6 +56,22 @@ describe("VolunteerApplyPreview", () => {
     expect(screen.getByText("Email")).toBeInTheDocument();
   });
 
+  it("shows the application deadline with the time and PKT", () => {
+    render(
+      <VolunteerApplyPreview
+        opportunity={{
+          name: "Soulfest Stall",
+          type: "community",
+          applicationDeadline: "2026-12-14T18:59:00.000Z",
+          activityStartAt: "2026-12-20T00:00:00.000Z",
+        }}
+        form={{ version: 1, fields: [] }}
+      />,
+    );
+    expect(screen.getByText("14 Dec 2026, 11:59 PM PKT")).toBeInTheDocument();
+    expect(screen.getByText("20 Dec 2026")).toBeInTheDocument();
+  });
+
   it("shows a friendly note when there are no custom questions", () => {
     render(
       <VolunteerApplyPreview

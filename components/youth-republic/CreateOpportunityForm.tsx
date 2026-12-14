@@ -22,6 +22,13 @@ import {
   venueTypedAsOnline,
   type DriveDateField,
 } from "@/lib/driveFormRules";
+import {
+  DEFAULT_PKT_DEADLINE_TIME,
+  formatPktDeadline,
+  isPktClockTime,
+  pktDateTimeToUtcIso,
+  utcIsoToPktParts,
+} from "@/lib/pktTime";
 
 interface CreateOpportunityFormProps {
   organizationId: string;
@@ -247,7 +254,11 @@ export function CreateOpportunityForm({
     initialOpportunity?.capacity != null ? initialOpportunity.capacity : undefined
   );
   const [applicationOpenAt, setApplicationOpenAt] = useState(toDateInput(initialOpportunity?.applicationOpenAt));
-  const [applicationDeadline, setApplicationDeadline] = useState(toDateInput(initialOpportunity?.applicationDeadline));
+  const initialDeadlinePkt = utcIsoToPktParts(initialOpportunity?.applicationDeadline);
+  const [applicationDeadline, setApplicationDeadline] = useState(initialDeadlinePkt?.date ?? "");
+  const [applicationDeadlineTime, setApplicationDeadlineTime] = useState(
+    initialDeadlinePkt?.time ?? DEFAULT_PKT_DEADLINE_TIME,
+  );
   const [activityStartAt, setActivityStartAt] = useState(toDateInput(initialOpportunity?.activityStartAt));
   const [activityEndAt, setActivityEndAt] = useState(toDateInput(initialOpportunity?.activityEndAt));
   const [editedDateField, setEditedDateField] = useState<DriveDateField | null>(null);
@@ -516,6 +527,9 @@ export function CreateOpportunityForm({
       const whatToBring = whatToBringStr.split("\n").map((s) => s.trim()).filter(Boolean);
 
       const isoOrUndef = (d: string) => (d ? new Date(d).toISOString() : undefined);
+      const deadlineUtcIso = applicationDeadline
+        ? pktDateTimeToUtcIso(applicationDeadline, applicationDeadlineTime)
+        : undefined;
       const common = {
         description: description.trim() || undefined,
         location: isOnline ? null : ([cityValue, venue.trim()].filter(Boolean).join(" · ") || null),
@@ -524,7 +538,7 @@ export function CreateOpportunityForm({
         isOnline: Boolean(isOnline),
         capacity: typeof capacity === "number" && capacity > 0 ? capacity : null,
         applicationOpenAt: isoOrUndef(applicationOpenAt),
-        applicationDeadline: isoOrUndef(applicationDeadline),
+        applicationDeadline: deadlineUtcIso,
         activityStartAt: isoOrUndef(activityStartAt),
         // null (not undefined) so clearing the end date on an edit persists.
         activityEndAt: activityEndAt ? new Date(activityEndAt).toISOString() : null,
@@ -625,6 +639,10 @@ export function CreateOpportunityForm({
   if (nonEmptyLines(eligibilityStr) === 0) step1Errors.eligibility = "List at least one requirement.";
   if (nonEmptyLines(whatToBringStr) === 0) step1Errors.whatToBring = "List at least one item.";
   const step1Valid = Object.keys(step1Errors).length === 0 && Object.keys(dateErrors).length === 0;
+  const deadlineUtcIso = applicationDeadline
+    ? pktDateTimeToUtcIso(applicationDeadline, applicationDeadlineTime)
+    : undefined;
+  const deadlineLabel = formatPktDeadline(deadlineUtcIso);
 
   const errClass = (key: string) =>
     (dateErrors[key as DriveDateField] || (showStep1Errors && step1Errors[key])) ? " field-invalid" : "";
@@ -908,7 +926,7 @@ export function CreateOpportunityForm({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="form-group">
               <label htmlFor="oppApplicationsOpen" className="form-label">Applications Open</label>
               <input
@@ -922,13 +940,47 @@ export function CreateOpportunityForm({
             </div>
             <div className="form-group">
               <label htmlFor="oppApplicationDeadline" className="form-label">Application Deadline</label>
-              <input
-                id="oppApplicationDeadline"
-                type="date"
-                className={`form-input font-mono${errClass("applicationDeadline")}`}
-                value={applicationDeadline}
-                onChange={(e) => setDriveDate("applicationDeadline", e.target.value)}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-[10rem] flex-1">
+                  <input
+                    id="oppApplicationDeadline"
+                    type="date"
+                    aria-describedby="oppApplicationDeadlineHint"
+                    className={`form-input font-mono${errClass("applicationDeadline")}`}
+                    value={applicationDeadline}
+                    onChange={(e) => setDriveDate("applicationDeadline", e.target.value)}
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="w-[8.75rem]">
+                    <input
+                      id="oppApplicationDeadlineTime"
+                      type="time"
+                      aria-label="Deadline time"
+                      aria-describedby="oppApplicationDeadlineHint"
+                      className={`form-input font-mono${errClass("applicationDeadline")}`}
+                      value={applicationDeadlineTime}
+                      onChange={(e) => setApplicationDeadlineTime(e.target.value)}
+                      onBlur={() => {
+                        if (!isPktClockTime(applicationDeadlineTime)) {
+                          setApplicationDeadlineTime(DEFAULT_PKT_DEADLINE_TIME);
+                        }
+                      }}
+                    />
+                  </div>
+                  <span
+                    className="shrink-0 text-xs font-semibold tracking-wide text-[var(--ink-2)]"
+                    title="Pakistan Standard Time (Asia/Karachi, UTC+5)"
+                  >
+                    PKT
+                  </span>
+                </div>
+              </div>
+              <p id="oppApplicationDeadlineHint" className="field-hint">
+                {deadlineLabel
+                  ? `Closes ${deadlineLabel}.`
+                  : "Pakistan time (PKT, UTC+5). Defaults to 11:59 PM."}
+              </p>
               {fieldError("applicationDeadline")}
             </div>
             <div className="form-group">
@@ -1270,7 +1322,7 @@ export function CreateOpportunityForm({
                 description: description || undefined,
                 about: about || undefined,
                 capacity: capacity ? Number(capacity) : undefined,
-                applicationDeadline: applicationDeadline ? new Date(applicationDeadline).toISOString() : undefined,
+                applicationDeadline: deadlineUtcIso,
                 activityStartAt: activityStartAt ? new Date(activityStartAt).toISOString() : undefined,
                 activityEndAt: activityEndAt ? new Date(activityEndAt).toISOString() : undefined,
                 coverImageUrl: coverImageUrl ?? undefined,

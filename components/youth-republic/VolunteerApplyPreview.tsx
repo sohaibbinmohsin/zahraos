@@ -2,6 +2,7 @@
 
 import type { FieldDef, FormDefinition } from "@/lib/forms";
 import { driveCityDetailLabel, parseDriveCities } from "@/lib/driveCities";
+import { formatPktDeadline } from "@/lib/pktTime";
 
 /**
  * Renders an opportunity + its application form exactly as a volunteer sees it
@@ -158,7 +159,7 @@ export function VolunteerApplyPreview({
 }) {
   const start = fmt(opportunity.activityStartAt);
   const end = fmt(opportunity.activityEndAt);
-  const deadline = fmt(opportunity.applicationDeadline);
+  const deadline = formatPktDeadline(opportunity.applicationDeadline);
   const typeClass = `type-${opportunity.type}`;
 
   return (

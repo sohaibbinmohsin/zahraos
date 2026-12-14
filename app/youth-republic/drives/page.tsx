@@ -24,6 +24,7 @@ import { useStaffPermissions } from "@/components/shell/useStaffPermissions";
 import { AccessDeniedGate } from "@/components/shell/AccessDeniedGate";
 import { youthRepublicDriveUrl } from "@/lib/youthRepublicPublicUrl";
 import { DRIVE_NAME_MAX_LENGTH } from "@/lib/driveFormRules";
+import { formatPktDeadline } from "@/lib/pktTime";
 import { cardCityLabel, parseDriveCities } from "@/lib/driveCities";
 
 type EditTarget = NonNullable<
@@ -556,6 +557,7 @@ export default function YouthRepublicDrivesPage() {
         <div className="opp-grid">
           {filteredOpportunities.map((opp) => {
             const dateRange = fmtDateRange(opp.activityStartAt, opp.activityEndAt);
+            const deadlineLabel = formatPktDeadline(opp.applicationDeadline);
             const archived = Boolean(opp.deactivatedAt);
             const isDraft = opp.computedStatus === "draft";
             const isPendingApproval = opp.computedStatus === "pending_approval";
@@ -664,6 +666,17 @@ export default function YouthRepublicDrivesPage() {
                       </span>
                       <span>{dateRange ? `Starts: ${dateRange}` : "Starts: Rolling"}</span>
                     </div>
+                    {deadlineLabel && (
+                      <div className="opp-meta-item">
+                        <span className="icon-svg">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <circle cx="12" cy="12" r="10" />
+                            <polyline points="12 6 12 12 16 14" />
+                          </svg>
+                        </span>
+                        <span>Apply by {deadlineLabel}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
