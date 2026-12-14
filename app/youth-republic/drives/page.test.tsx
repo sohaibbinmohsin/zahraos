@@ -210,7 +210,8 @@ describe("YouthRepublicOpportunitiesPage", () => {
     const user = userEvent.setup();
     renderWithSwr(<YouthRepublicOpportunitiesPage />);
     await screen.findByText("Open Drive");
-    expect(screen.getByText("Completed Drive")).toBeInTheDocument();
+    expect(screen.queryByText("Completed Drive")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Completed Drives \(1\)/i })).toBeInTheDocument();
 
     // Select Completed status
     const trigger = screen.getByRole("combobox", { name: "Filter by status" });
@@ -218,8 +219,9 @@ describe("YouthRepublicOpportunitiesPage", () => {
     const completedOpt = await screen.findByRole("option", { name: "Completed" });
     await user.click(completedOpt);
 
-    // Open Drive is filtered out, Completed Drive remains
+    // Open Drive is filtered out, Completed Drive is shown directly without collapsing
     expect(screen.queryByText("Open Drive")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Completed Drives/i })).not.toBeInTheDocument();
     expect(screen.getByText("Completed Drive")).toBeInTheDocument();
   });
 
@@ -405,6 +407,12 @@ describe("YouthRepublicOpportunitiesPage", () => {
 
     const user = userEvent.setup();
     renderWithSwr(<YouthRepublicOpportunitiesPage />);
+    const completedToggle = await screen.findByRole("button", { name: /Completed Drives \(1\)/i });
+    expect(completedToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Tree Plantation Drive")).not.toBeInTheDocument();
+
+    await user.click(completedToggle);
+    expect(completedToggle).toHaveAttribute("aria-expanded", "true");
     await screen.findByText("Tree Plantation Drive");
 
     // Capacity is null, so capacity row and fill bar should NOT be shown
@@ -583,8 +591,10 @@ describe("YouthRepublicOpportunitiesPage", () => {
       facets: { cities: [], orgs: [] },
     });
 
+    const user = userEvent.setup();
     renderWithSwr(<YouthRepublicOpportunitiesPage />);
     await screen.findByText("Open Drive");
+    await user.click(screen.getByRole("button", { name: /Completed Drives \(1\)/i }));
 
     expect(cardActionLabels("Open Drive")).toEqual(["Edit", "Share", "View Applicants"]);
     expect(cardActionLabels("Closed Drive")).toEqual(["Edit", "Share", "View Applicants"]);
@@ -1008,8 +1018,10 @@ describe("YouthRepublicOpportunitiesPage", () => {
         canCreateDrives: false,
         canManageTeam: false,
       });
+      const user = userEvent.setup();
       renderWithSwr(<YouthRepublicOpportunitiesPage />);
 
+      await user.click(await screen.findByRole("button", { name: /Completed Drives \(1\)/i }));
       await screen.findByText("Completed Drive");
       expect(screen.queryByRole("button", { name: /Impact & Stats/i })).not.toBeInTheDocument();
     });
